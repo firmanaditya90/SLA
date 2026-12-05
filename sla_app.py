@@ -26,6 +26,17 @@ import streamlit.components.v1 as components
 import hashlib
 import inspect
 
+# SELA v20: lapisan percakapan AI (opsional). Bila modul/API key tidak ada,
+# SELA tetap berjalan persis seperti sebelumnya (mode lokal).
+try:
+    import sela_local
+except Exception:  # pragma: no cover
+    sela_local = None
+try:
+    import sela_brain
+except Exception:  # pragma: no cover - modul opsional
+    sela_brain = None
+
 st.set_page_config(page_title="SLA Payment Analyzer", layout="wide", page_icon="\U0001f6a2")
 
 if "show_sela" not in st.session_state:
@@ -1322,6 +1333,14 @@ with st.sidebar:
         help="Buka asisten pribadi SELA di halaman ini tanpa tab baru.",
     )
     st.caption("SELA tetap ringan: hanya diproses saat dibuka. Gunakan ikon SELA Premium di kanan atas layar.")
+    try:
+        _sela_ai_sidebar_cfg = sela_brain.load_config(st.secrets) if sela_brain else None
+    except Exception:
+        _sela_ai_sidebar_cfg = None
+    if _sela_ai_sidebar_cfg and _sela_ai_sidebar_cfg.get("enabled"):
+        st.caption(f"✨ Percakapan AI aktif ({_sela_ai_sidebar_cfg.get('label')}). SELA bisa diajak ngobrol apa saja.")
+    else:
+        st.caption("🧠 SELA memakai otak lokal cerdas: bisa ngobrol santai dan menganalisis seluruh data tanpa API. Tambahkan API key AI di Secrets bila ingin pengetahuan umum yang lebih luas.")
 
 # Floating action button akan dirender pada akhir script, setelah semua fungsi SELA tersedia.
 # CSS berikut hanya memengaruhi tombol SELA; komponen dashboard lain tidak diubah.
@@ -10906,50 +10925,184 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     let sela3DWordPulse = 0;
     let sela3DMouthValue = 0;
     let sela3DGestureTime = 0;
-    const sela3DModelUrl = 'https://raw.githubusercontent.com/met4citizen/TalkingHead/main/avatars/mpfb.glb';
+    const sela3DModelUrl = '___SELA_AVATAR_URL___' || 'https://raw.githubusercontent.com/met4citizen/TalkingHead/main/avatars/mpfb.glb';
 
     function sela3DStatus(text){
       sela3DMessage.textContent = text;
     }
-    function sela3DWordCue(){
-      sela3DWordPulse = performance.now();
+    // ---- SELA 3D natural animation core (pure functions; no DOM) ----
+    // Indonesian spelling is almost phonetic, so letters map reliably to visemes.
+    const SELA_VIS = {
+      a:['aa',.95,.38], e:['E',.8,.22], i:['I',.75,.12], o:['O',.9,.28], u:['U',.9,.16],
+      b:['PP',1,0], p:['PP',1,0], m:['PP',1,0], f:['FF',.8,.04], v:['FF',.8,.04],
+      t:['DD',.6,.1], d:['DD',.6,.1], k:['kk',.5,.12], g:['kk',.5,.12], q:['kk',.5,.12], h:['kk',.25,.1],
+      c:['CH',.7,.1], j:['CH',.7,.1], s:['SS',.65,.06], z:['SS',.65,.06], x:['SS',.65,.06],
+      n:['nn',.5,.08], l:['nn',.55,.1], r:['RR',.6,.1], y:['I',.5,.1], w:['U',.65,.1]
+    };
+    const SELA_VOWELS = 'aeiou';
+    function selaVisemePlan(text, rate){
+      // Returns [{v, w, jaw, t0, t1}] in ms from now. rate ~ speechSynthesis rate (1 = normal).
+      const spd = Math.max(.6, Math.min(1.6, Number(rate) || 1));
+      const src = String(text || '').toLowerCase();
+      const out = [];
+      let t = 0;
+      let i = 0;
+      const push = (key, dur) => {
+        const d = SELA_VIS[key];
+        if(!d) return;
+        out.push({v:d[0], w:d[1], jaw:d[2], t0:t, t1:t + dur});
+        t += dur;
+      };
+      while(i < src.length){
+        const ch = src[i];
+        const two = src.slice(i, i + 2);
+        if(two === 'ng' || two === 'kh'){ push('k', 70 / spd); i += 2; continue; }
+        if(two === 'ny'){ push('n', 70 / spd); i += 2; continue; }
+        if(two === 'sy'){ push('c', 80 / spd); i += 2; continue; }
+        if(two === 'ai' || two === 'au' || two === 'oi'){ push(two[0], 85 / spd); push(two[1] === 'u' ? 'u' : 'i', 70 / spd); i += 2; continue; }
+        if(ch >= 'a' && ch <= 'z'){
+          const isV = SELA_VOWELS.indexOf(ch) >= 0;
+          // closing consonants (b/p/m) hold slightly longer so lips visibly meet
+          const dur = isV ? 92 / spd : (ch === 'b' || ch === 'p' || ch === 'm' ? 78 : 58) / spd;
+          push(ch, dur);
+          i++; continue;
+        }
+        if(ch >= '0' && ch <= '9'){ push('a', 90 / spd); i++; continue; }
+        if(ch === ',' || ch === ';' || ch === ':'){ out.push({v:'sil', w:0, jaw:0, t0:t, t1:t + 170 / spd}); t += 170 / spd; i++; continue; }
+        if(ch === '.' || ch === '!' || ch === '?'){ out.push({v:'sil', w:0, jaw:0, t0:t, t1:t + 280 / spd}); t += 280 / spd; i++; continue; }
+        if(ch === ' '){ out.push({v:'sil', w:0, jaw:0, t0:t, t1:t + 28 / spd}); t += 28 / spd; i++; continue; }
+        i++;
+      }
+      return out;
     }
-    // Browser speechSynthesis does not expose decoded PCM/audio; therefore
-    // 3D visemes are a smooth approximation, not phoneme-level lip-sync.
+    function selaVisemeTargets(plan, elapsed){
+      // Active viseme with a short look-ahead so the mouth anticipates the next sound (coarticulation).
+      const res = {};
+      let jaw = 0;
+      let idx = -1;
+      for(let k = 0; k < plan.length; k++){
+        if(elapsed >= plan[k].t0 && elapsed < plan[k].t1){ idx = k; break; }
+      }
+      if(idx < 0) return {vis:res, jaw:0, done: plan.length === 0 || elapsed >= plan[plan.length - 1].t1};
+      const cur = plan[idx];
+      const nxt = plan[idx + 1];
+      const prog = (elapsed - cur.t0) / Math.max(1, cur.t1 - cur.t0);
+      if(cur.v !== 'sil'){ res[cur.v] = cur.w * (prog < .75 ? 1 : 1 - (prog - .75) * 1.2); jaw = cur.jaw; }
+      if(nxt && nxt.v !== 'sil' && prog > .55){
+        const a = (prog - .55) / .45;
+        res[nxt.v] = Math.max(res[nxt.v] || 0, nxt.w * .6 * a);
+        jaw = Math.max(jaw, cur.jaw * (1 - a * .5), nxt.jaw * .5 * a);
+      }
+      return {vis:res, jaw:jaw, done:false};
+    }
+    const SELA_VIS_NAMES = ['aa','E','I','O','U','PP','FF','TH','DD','kk','CH','SS','nn','RR'];
+    let sela3DPlan = [];
+    let sela3DPlanStart = 0;
+    let sela3DRate = .98;
+    let sela3DLastFrame = 0;
+    let sela3DJawCur = 0;
+    let sela3DBrowPulse = 0;
+    let sela3DMoodTimer = null;
+    const sela3DVisCur = {};
+    function sela3DStartChunk(text, rate){
+      // Whole phrase planned from its real start; word boundaries re-sync it below.
+      sela3DRate = Number(rate) || .98;
+      sela3DPlan = selaVisemePlan(text, sela3DRate);
+      sela3DPlanStart = performance.now();
+    }
+    function sela3DWordCue(rest){
+      // Browser exposes only word boundaries (no audio), so re-plan from the current word.
+      sela3DWordPulse = performance.now();
+      sela3DBrowPulse = 1;
+      if(typeof rest === 'string' && rest.length){
+        sela3DPlan = selaVisemePlan(rest, sela3DRate);
+        sela3DPlanStart = performance.now();
+      }
+    }
+    // Text-driven lip-sync: letters -> Oculus visemes with smoothing and coarticulation.
+    // Still an approximation (the browser voice gives no phoneme/audio data), but far closer
+    // to natural speech than a single open/close jaw.
     function sela3DFrame(){
       if(!sela3DActive || !sela3DHead || !Array.isArray(sela3DHead.morphs))return;
-      const now=performance.now();
-      const talking=sela3DMode==='speaking';
-      const pulse=Math.exp(-Math.max(0,now-sela3DWordPulse)/270);
-      const rhythmic=0.24+0.17*Math.sin(now*.017)+0.12*Math.sin(now*.029);
-      const target=talking ? Math.min(.62,Math.max(.08,rhythmic+0.24*pulse)) : 0;
-      sela3DMouthValue+=(target-sela3DMouthValue)*.26;
-      const value=Math.max(0,Math.min(.72,sela3DMouthValue));
-      for(const mesh of sela3DHead.morphs){
-        const dict=mesh.morphTargetDictionary;
-        const arr=mesh.morphTargetInfluences;
-        if(!dict||!arr)continue;
-        for(const key of ['jawOpen','viseme_aa','mouthOpen']){
-          const idx=dict[key];
-          if(idx!==undefined)arr[idx]=value;
+      const now = performance.now();
+      const dt = Math.max(1, Math.min(80, now - (sela3DLastFrame || now - 16)));
+      sela3DLastFrame = now;
+      const talking = sela3DMode === 'speaking';
+      let tg = {vis:{}, jaw:0, done:true};
+      if(talking && sela3DPlan.length){
+        tg = selaVisemeTargets(sela3DPlan, now - sela3DPlanStart);
+        if(tg.done){
+          // plan ran out before the next boundary: ease to a relaxed, slightly open mouth
+          tg = {vis:{}, jaw:.06, done:true};
         }
+      } else if(talking){
+        // No plan yet (voice still starting): faint movement instead of a frozen mouth
+        tg = {vis:{}, jaw:.08, done:true};
+      }
+      const attack = 1 - Math.exp(-dt / 34);
+      const release = 1 - Math.exp(-dt / 62);
+      for(const name of SELA_VIS_NAMES){
+        const want = tg.vis[name] || 0;
+        const cur = sela3DVisCur[name] || 0;
+        sela3DVisCur[name] = cur + (want - cur) * (want > cur ? attack : release);
+      }
+      sela3DJawCur += (tg.jaw - sela3DJawCur) * (tg.jaw > sela3DJawCur ? attack : release);
+      sela3DBrowPulse = Math.max(0, sela3DBrowPulse - dt / 420);
+      const brow = talking ? sela3DBrowPulse * .22 : 0;
+      for(const mesh of sela3DHead.morphs){
+        const dict = mesh.morphTargetDictionary;
+        const arr = mesh.morphTargetInfluences;
+        if(!dict || !arr) continue;
+        for(const name of SELA_VIS_NAMES){
+          const k = dict['viseme_' + name];
+          if(k !== undefined) arr[k] = Math.max(0, Math.min(1, sela3DVisCur[name] || 0)) * .85;
+        }
+        const jaw = dict['jawOpen'];
+        if(jaw !== undefined) arr[jaw] = Math.max(0, Math.min(.55, sela3DJawCur * 1.1));
+        const bi = dict['browInnerUp'];
+        if(bi !== undefined && brow > 0) arr[bi] = Math.max(arr[bi] || 0, brow);
+      }
+    }
+    function sela3DSetMood(mood){
+      if(!sela3DActive || !sela3DHead) return;
+      const map = {happy:'happy', sad:'sad', neutral:'neutral', love:'love', angry:'neutral'};
+      try{ sela3DHead.setMood(map[mood] || 'neutral'); }catch(_e){}
+    }
+    const SELA_GESTURES = {handup:1, index:1, ok:1, thumbup:1, thumbdown:1, side:1, shrug:1, namaste:1};
+    // Called after each answer: mood and gesture chosen by the brain (works in 3D only; 2D keeps its poses).
+    function selaExpress(mood, gesture, text){
+      if(!sela3DActive || !sela3DHead) return;
+      sela3DSetMood(mood || 'neutral');
+      if(sela3DMoodTimer){ clearTimeout(sela3DMoodTimer); sela3DMoodTimer = null; }
+      const g = SELA_GESTURES[gesture] ? gesture : '';
+      if(g){
+        sela3DGestureTime = performance.now();
+        setTimeout(() => { try{ sela3DHead.playGesture(g, 2.4, false, 700); }catch(_e){} }, 450);
       }
     }
     function sela3DMotion(state){
-      sela3DMode=state||'';
-      if(!sela3DActive||!sela3DHead)return;
-      if(state==='speaking'){
+      sela3DMode = state || '';
+      if(!sela3DActive || !sela3DHead) return;
+      if(state === 'speaking'){
         sela3DStatus('● SELA 3D BERBICARA');
-        try{sela3DHead.makeEyeContact(1.2);}catch(_e){}
-        if(performance.now()-sela3DGestureTime>4500){
-          sela3DGestureTime=performance.now();
-          try{sela3DHead.playGesture('side',2,false,650);}catch(_e){}
+        try{ sela3DHead.makeEyeContact(1.2); }catch(_e){}
+        if(performance.now() - sela3DGestureTime > 6500){
+          sela3DGestureTime = performance.now();
+          const pick = ['side','handup','side','index'][Math.floor(Math.random() * 4)];
+          try{ sela3DHead.playGesture(pick, 2, false, 650); }catch(_e){}
         }
-      } else if(state==='listening'){
+      } else if(state === 'listening'){
         sela3DStatus('● SELA 3D MENDENGARKAN');
-        try{sela3DHead.lookAtCamera(1.2);}catch(_e){}
+        try{ sela3DHead.lookAtCamera(1.2); }catch(_e){}
+      } else if(state === 'thinking'){
+        sela3DStatus('● SELA 3D BERPIKIR');
+        // glance up and aside like a person recalling something
+        try{ sela3DHead.lookAt(Math.round(window.innerWidth * .62), Math.round(window.innerHeight * .22), 1400); }catch(_e){}
       } else {
         sela3DStatus('● SELA 3D SIAP MEMBANTU');
+        try{ sela3DHead.lookAtCamera(900); }catch(_e){}
+        if(sela3DMoodTimer) clearTimeout(sela3DMoodTimer);
+        sela3DMoodTimer = setTimeout(() => sela3DSetMood('neutral'), 3500);
       }
     }
     function sela3DFallback(reason){
@@ -11182,6 +11335,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           started=true;
           if(!mouthSpeaking)setAvatarState('speaking');
           mouthText=chunkText;
+          try{sela3DStartChunk(chunkText,utt.rate);}catch(_e){}
           // Nothing from a future chunk is displayed before its own onstart.
           cineStartSubtitle(chunkText);
           statusLine.textContent='Status: SELA berbicara • bagian '+(index+1)+' dari '+chunks.length+'.';
@@ -11196,7 +11350,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           const raw=chunkText.slice(at);
           const word=raw.split(/[^A-Za-z0-9]+/)[0]||'';
           cueMouthBoundary(word);
-          sela3DWordCue();
+          sela3DWordCue(raw);
           cineSubtitleBoundary(at,len);
         };
         utt.onpause=()=>{
@@ -11840,7 +11994,9 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       advisorStatus.textContent='Analisis tahun '+report.year+' berhasil disiapkan untuk ekspor CSV.';
     }
 
+    let selaLastAnswerKind = 'data';
     function answer(text){
+      selaLastAnswerKind = 'data';
       const q = normalize(text);
       if(!q) return 'Silakan sampaikan pertanyaannya ya, saya siap membantu.';
       if(payload.meta.status === 'empty') return 'Saat ini belum ada data aktif yang bisa saya baca. Silakan upload atau aktifkan data terlebih dahulu.';
@@ -11851,10 +12007,15 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       const processAnswer = answerProcessSLA(q);
       if(processAnswer) return processAnswer;
 
+      // SELA v20: obrolan ringan offline (dipakai saat AI server tidak aktif).
+      const selaSmall = selaSmallTalk(q);
+      if(selaSmall){ selaLastAnswerKind = 'smalltalk'; return selaSmall; }
       if(/halo|hai|selamat|pagi|siang|sore|malam/.test(q)){
+        selaLastAnswerKind = 'smalltalk';
         return 'Halo, saya SELA. Senang bisa membantu Anda. Silakan tanyakan apa saja terkait jumlah transaksi, SLA, vendor, bottleneck, growth, nomor permohonan, atau minta saya buatkan ringkasan Direksi.';
       }
       if(/siapa kamu|kamu siapa|nama kamu/.test(q)){
+        selaLastAnswerKind = 'smalltalk';
         return 'Saya SELA, asisten virtual wanita untuk SLA Payment Analyzer. Saya membaca data yang sedang aktif dan membantu menjelaskannya secara natural.';
       }
       if(/ringkasan direksi|executive|direksi|summary/.test(q)){
@@ -11944,6 +12105,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       if(/semua yang saya tanyakan|bisa jawab apa saja|apa yang bisa kamu jawab/.test(q)){
         return 'Saya bisa membantu menjawab pertanyaan terkait jumlah transaksi, perbandingan tahun atau periode, rata-rata SLA total, SLA per jenis transaksi, vendor/cabang paling lambat, nomor permohonan yang perlu dipantau, bottleneck proses, growth transaksi, nilai transaksi jika tersedia, serta membuat ringkasan Direksi dan rekomendasi perbaikan.';
       }
+      selaLastAnswerKind = 'fallback';
       return `${naturalLead()} Berdasarkan ${selaScopeLabel()}, terdapat ${fmtNum(metrics.transaction_count || 0)} transaksi dengan rata-rata SLA total ${fmtDays(metrics.avg_sla_days || 0)}. ${metrics.top_transaction ? `Jenis transaksi prioritas saat ini adalah ${metrics.top_transaction.name}. ` : ''}${metrics.bottleneck ? `Bottleneck terbesarnya berada pada proses ${metrics.bottleneck.name}. ` : ''}Jika ingin, Anda bisa bertanya lebih spesifik seperti \u201cberapa SLA Vendor tahun 2025\u201d, \u201cSLA Keuangan Juni 2026\u201d, \u201cvendor mana paling lambat\u201d, atau \u201cbuatkan ringkasan Direksi\u201d.`;
     }
 
@@ -12760,6 +12922,197 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     }
     if(selaScopeSelect) selaScopeSelect.addEventListener('change',()=>selaApplyScope(selaScopeSelect.value));
 
+    // ======================================================================
+    // SELA v20: obrolan ringan offline + lapisan percakapan AI (opsional).
+    // Jika jembatan AI di server tidak aktif, alur jawaban lama dipakai apa adanya.
+    // ======================================================================
+    const SELA_NL = String.fromCharCode(10);
+    function selaPick(list){ return list[Math.floor(Math.random() * list.length)]; }
+    function selaSmallTalk(q){
+      if(/(transaksi|sla|vendor|cabang|permohonan|periode|bottleneck|growth|ringkasan|direksi|rekomendasi|proses|grafik|tabel|poster|briefing|keuangan|fungsional|perbendaharaan|tahun 20|data)/.test(q)) return null;
+      if(/(terima ?kasih|makasih|makasi|thanks|thank you|thx|trims|tengkyu)/.test(q)){
+        return selaPick([
+          'Sama-sama! Senang bisa membantu. Kalau ada yang mau dicek lagi, panggil saya saja ya.',
+          'Dengan senang hati! Semoga pekerjaannya makin lancar hari ini.',
+          'Sama-sama, terima kasih juga sudah mengajak saya ngobrol.'
+        ]);
+      }
+      if(/(apa kabar|gimana kabar|bagaimana kabar|how are you|kabarnya)/.test(q)){
+        return selaPick([
+          'Kabar saya baik, terima kasih sudah menanyakan! Semoga Anda juga sehat dan semangat. Ada yang bisa saya bantu?',
+          'Baik sekali, apalagi diajak ngobrol begini. Anda sendiri bagaimana, lancar pekerjaannya hari ini?'
+        ]);
+      }
+      if(/(lelucon|lawak|lucu|humor|joke|jokes|receh|bercanda|ngelawak|guyon|candaan)/.test(q)){
+        return selaPick([
+          'Kenapa dokumen SPM tidak pernah ikut lomba lari? Karena setiap sampai di meja verifikasi, dia selalu disuruh berhenti dulu untuk dicek. Hehe.',
+          'Saya pernah tanya ke kapal feri, kenapa kamu selalu tenang? Katanya: karena saya sudah terbiasa bolak-balik, yang penting tetap sampai tujuan. Mirip dokumen revisi ya.',
+          'Apa bedanya SLA dan mantan? SLA bisa diukur dan diperbaiki, mantan cukup dikenang saja.',
+          'Kalkulator itu teman yang paling setia. Kenapa? Karena dia selalu bisa diandalkan, apalagi saat kita sedang banyak masalah. Bahkan masalah hitungan.'
+        ]);
+      }
+      if(/pantun/.test(q)){
+        return selaPick([
+          'Pergi ke Merak naik kapal feri, singgah sebentar beli kopi. Kalau SLA cepat setiap hari, hati atasan pasti berseri.',
+          'Ombak tenang di Selat Sunda, burung camar terbang tinggi. Kerja rapi tidak tertunda, dokumen beres hati pun happy.',
+          'Buah mangga buah kedondong, dibeli satu di pasar pagi. Kalau ada yang mau ditanya, jangan sungkan panggil saya lagi.'
+        ]);
+      }
+      if(/(jam berapa|pukul berapa|sekarang jam)/.test(q)){
+        const now = new Date();
+        return 'Sekarang pukul ' + now.toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'}) + ' menurut jam perangkat Anda.';
+      }
+      if(/(hari apa|tanggal berapa|hari ini tanggal|tanggal hari ini)/.test(q)){
+        const now = new Date();
+        return 'Hari ini ' + now.toLocaleDateString('id-ID', {weekday:'long', day:'numeric', month:'long', year:'numeric'}) + '.';
+      }
+      if(/(capek|cape |lelah|pusing|stres|stress|bosan|bete|ngantuk|lembur)/.test(q)){
+        return selaPick([
+          'Wah, kedengarannya hari ini cukup berat ya. Coba istirahat sebentar, minum air, dan tarik napas panjang. Setelah itu kita lanjutkan pelan-pelan, saya bantu.',
+          'Semangat ya! Pekerjaan sebanyak apa pun lebih ringan kalau dicicil. Kalau mau, saya bisa bantu rangkum data supaya cepat selesai.'
+        ]);
+      }
+      if(/(semangat|motivasi|kata.kata mutiara|quote)/.test(q)){
+        return selaPick([
+          'Kemajuan kecil setiap hari tetap kemajuan. Satu dokumen yang selesai hari ini adalah satu langkah lebih dekat ke target. Semangat!',
+          'Kapal besar pun berlayar dengan tenang karena nakhodanya sabar dan konsisten. Anda juga pasti bisa!'
+        ]);
+      }
+      if(/(siapa (yang )?(membuat|bikin|buat|menciptakan|pembuat)|pembuatmu|penciptamu|developer)/.test(q)){
+        return 'Saya bagian dari aplikasi SLA Payment Analyzer yang dibuat oleh Firman Aditya. Saya di sini untuk membantu membaca dan menjelaskan data SLA dengan lebih santai.';
+      }
+      if(/(kamu manusia|kamu robot|kamu ai|kamu asli)/.test(q)){
+        return 'Saya asisten virtual berbasis AI, bukan manusia. Tapi saya berusaha ngobrol senyaman mungkin, seperti rekan kerja sendiri.';
+      }
+      if(/(ulang tahun|ultah|birthday)/.test(q)){
+        return 'Selamat ulang tahun! Semoga sehat selalu, makin sukses, dan semua urusannya lancar tanpa antrean, seperti SLA yang ideal.';
+      }
+      if(/(sampai jumpa|dadah|bye|pamit|selamat tidur|good night|selamat istirahat)/.test(q)){
+        return 'Sampai jumpa! Terima kasih sudah mampir. Kalau butuh saya lagi, tinggal panggil SELA ya.';
+      }
+      if(/(kamu cantik|kamu lucu|suka kamu|sayang kamu|i love you)/.test(q)){
+        return 'Terima kasih, Anda baik sekali! Saya senang bisa menemani kerja Anda. Ada yang bisa saya bantu sekarang?';
+      }
+      return null;
+    }
+
+    let selaAITicket = 0;
+    const selaAIHistory = [];
+    function selaAIBridge(){
+      let hostDoc = null;
+      try{ hostDoc = (window.frameElement && window.frameElement.ownerDocument) || window.parent.document; }catch(e){ hostDoc = null; }
+      if(!hostDoc) return null;
+      try{
+        const frames = hostDoc.querySelectorAll('iframe');
+        for(const f of frames){
+          try{
+            const w = f.contentWindow;
+            if(w && w !== window && w.__SELA_AI_BRIDGE__ && w.__SELA_AI_BRIDGE__.isEnabled()) return w.__SELA_AI_BRIDGE__;
+          }catch(e){ /* frame lain, abaikan */ }
+        }
+      }catch(e){}
+      return null;
+    }
+    function selaAIRemember(question, reply){
+      selaAIHistory.push({role:'user', text:String(question || '').slice(0, 1200)});
+      selaAIHistory.push({role:'assistant', text:String(reply || '').slice(0, 1800)});
+      while(selaAIHistory.length > 16) selaAIHistory.shift();
+    }
+    function selaAIWanted(bridge, kind){
+      if(!bridge) return false;
+      let info = {};
+      try{ info = bridge.info() || {}; }catch(e){}
+      if(info.mode === 'local') return kind !== 'report';  // otak lokal: semua kecuali laporan visual
+      if(info.mode === 'fallback') return kind === 'fallback' || kind === 'smalltalk';
+      return true;
+    }
+    function selaAIAsk(bridge, request, timeoutMs){
+      return new Promise(resolve => {
+        let settled = false;
+        const timer = setTimeout(() => { if(!settled){ settled = true; resolve({ok:false, error:'Server AI terlalu lama merespons.'}); } }, timeoutMs || 60000);
+        Promise.resolve().then(() => bridge.ask(request)).then(r => {
+          if(settled) return;
+          settled = true; clearTimeout(timer); resolve(r || {ok:false, error:'Tidak ada jawaban.'});
+        }).catch(err => {
+          if(settled) return;
+          settled = true; clearTimeout(timer); resolve({ok:false, error:String(err)});
+        });
+      });
+    }
+    let selaTypingTimer = null;
+    function selaTyping(on){
+      if(selaTypingTimer){ clearInterval(selaTypingTimer); selaTypingTimer = null; }
+      if(!on) return;
+      let dots = 0;
+      cineTextBody.textContent = 'SELA sedang mengetik...';
+      selaTypingTimer = setInterval(() => {
+        dots = (dots + 1) % 4;
+        cineTextBody.textContent = 'SELA sedang mengetik' + '.'.repeat(dots);
+      }, 420);
+    }
+    function selaAnswerWithAI(bridge, q, ans, result, kind, advisorMode, isDataQuestion, hasEvidence, branch, annual){
+      const ticket = ++selaAITicket;
+      boardroomQuestion = q;
+      boardroomAnswer = ans;
+      // Panel visual tetap tampil seketika, sama seperti sebelumnya.
+      if(advisorMode !== 'overview') refreshAdvisor(advisorMode, q, ans);
+      if(annual && !annual.missing) selaRenderAnnualReport(annual);
+      if(branch && !branch.missing) selaRenderBranchReport(branch);
+      cineOpenAnswer(advisorMode, q, ans);
+      if(advisorMode === 'overview') selaTyping(true);
+      setAvatarState('thinking');
+      setBubble('Sebentar ya, saya pikirkan dulu...');
+      statusLine.textContent = 'Status: SELA sedang merangkai jawaban...';
+      const request = {
+        question: q,
+        engine_answer: ans,
+        engine_kind: kind,
+        advisor_mode: advisorMode,
+        scope: (selaScopeSelect && selaScopeSelect.value === 'active') ? 'active' : 'all',
+        scope_label: selaScopeLabel(),
+        client_now: (function(){ const d = new Date(); const p = n => String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); })(),
+        history: selaAIHistory.slice(-12)
+      };
+      selaAIAsk(bridge, request, 65000).then(r => {
+        if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
+        selaTyping(false);
+        const ok = Boolean(r && r.ok && r.text);
+        const spoken = ok ? String(r.text) : ans;
+        let display = spoken;
+        if(ok && !r.used_detail && (!r.source || r.source === 'engine') && isDataQuestion && kind !== 'smalltalk' && kind !== 'fallback'){
+          const at = ans.indexOf('Dasar data:');
+          if(at >= 0) display = spoken + SELA_NL + SELA_NL + ans.slice(at).split(SELA_NL)[0];
+        }
+        selaAIRemember(q, spoken);
+        addMsg('bot', display);
+        if(advisorMode === 'overview') cineOpenAnswer('overview', q, display);
+        else cineLastAnswer = display;
+        setBubble(spoken);
+        try{ if(ok && typeof selaExpress === 'function') selaExpress(r.mood, r.gesture, spoken); }catch(e){}
+        speak(spoken);
+        if(!ok){
+          const reason = (r && r.error) ? String(r.error).slice(0, 160) : 'tidak diketahui';
+          try{ console.warn('[SELA AI] memakai jawaban lokal:', reason); }catch(e){}
+          setTimeout(() => { statusLine.textContent = 'Status: AI sedang tidak tersedia (' + reason + '). SELA memakai jawaban lokal.'; }, 2500);
+        }
+      });
+    }
+    function selaAIStatusIntro(){
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        const bridge = selaAIBridge();
+        if(bridge || tries > 15) clearInterval(timer);
+        if(bridge && selaAITicket === 0){
+          let info = {};
+          try{ info = bridge.info() || {}; }catch(e){}
+          statusLine.textContent = info.mode === 'local'
+            ? 'Status: SELA siap. Otak lokal cerdas aktif, silakan tanya data atau ngobrol santai.'
+            : 'Status: SELA siap. Mode percakapan AI aktif' + (info.label ? ' (' + info.label + ')' : '') + ', silakan tanya data atau ngobrol santai.';
+        }
+      }, 1000);
+    }
+
     function handleQuestion(question){
       const q = String(question || '').trim();
       if(!q) return;
@@ -12784,6 +13137,13 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         if(advisorMode === 'charts' && !annual && !/grafik|chart|bagan/i.test(ans)) ans += '\\n\\nSaya juga menampilkan grafik eksekutif pada workspace advisor.';
         if(advisorMode === 'tables' && !/tabel|table|daftar/i.test(ans)) ans += '\\n\\nSaya juga menampilkan tabel prioritas pada workspace advisor.';
         if(advisorMode === 'poster' && !/poster/i.test(ans)) ans += '\\n\\nSaya juga menampilkan poster eksekutif pada workspace advisor.';
+        const selaKind = (branch && !branch.missing) || (annual && !annual.missing) ? 'report' : selaLastAnswerKind;
+        const selaBridge = selaAIBridge();
+        if(selaAIWanted(selaBridge, selaKind)){
+          selaAnswerWithAI(selaBridge, q, ans, result, selaKind, advisorMode, isDataQuestion, hasEvidence, branch, annual);
+          return;
+        }
+        selaAIRemember(q, ans);
         addMsg('bot', ans);
         boardroomQuestion = q;
         boardroomAnswer = ans;
@@ -12893,6 +13253,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
 
     populateMetrics();
     selaFrameExpanded(false);
+    selaAIStatusIntro();
     // v18 remains visually idle until a question is asked, avoiding unnecessary visual rendering.
     addMsg('bot', 'Halo, saya SELA. Senang bisa membantu Anda. Silakan ketik atau ucapkan pertanyaan. Setelah Anda bertanya, saya akan menjawab dan menyiapkan teks, tabel, grafik, poster, atau Boardroom sesuai kebutuhan.');
   </script>
@@ -12900,8 +13261,16 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
 </html>
     """
 
+    _sela_avatar_url = ""
+    try:
+        _sela_avatar_url = str(st.secrets.get("SELA_AVATAR_URL", "") or os.environ.get("SELA_AVATAR_URL", "")).strip()
+    except Exception:
+        _sela_avatar_url = str(os.environ.get("SELA_AVATAR_URL", "")).strip()
+    if not re.fullmatch(r"https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]{4,400}", _sela_avatar_url) or "'" in _sela_avatar_url:
+        _sela_avatar_url = ""  # hanya URL https yang aman; selain itu pakai model bawaan
+
     components.html(
-        html.replace("___SELA_PAYLOAD___", data_json),
+        html.replace("___SELA_PAYLOAD___", data_json).replace("___SELA_AVATAR_URL___", _sela_avatar_url),
         height=750,  # Modeless SELA dock, responsive to actual host viewport.
         scrolling=False,  # Workspace panels manage their own scroll.
     )
@@ -12967,6 +13336,133 @@ if st.session_state["sela_modeless_open_v19"]:
         _sela_dock = st.container()
     with _sela_dock:
         _sela_launch_body()
+
+# ==========================================================
+# SELA v20 — jembatan percakapan AI (tak terlihat, tinggi 0 px).
+# API key hanya dibaca di server (st.secrets) dan tidak pernah dikirim ke browser.
+# Jembatan hanya dimuat saat SELA dibuka dan API key tersedia; bila tidak,
+# SELA tetap memakai mesin jawaban lokal seperti sebelumnya.
+# ==========================================================
+_SELA_AI_BRIDGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sela_bridge")
+try:
+    from streamlit.errors import StreamlitAPIException as _SelaStAPIError
+except Exception:  # pragma: no cover
+    _SelaStAPIError = RuntimeError
+
+
+def _sela_ai_read_kpi():
+    try:
+        with open(KPI_FILE, "r") as _fh:
+            return json.load(_fh).get("target_kpi")
+    except Exception:
+        return None
+
+
+def _sela_ai_process(request, cfg):
+    """Jawab satu pertanyaan SELA dengan AI. Tidak pernah melempar error ke UI."""
+    rid = request.get("id")
+    use_ai = bool(cfg.get("enabled"))
+    now = time.time()
+    stamps = [t for t in st.session_state.get("_sela_ai_stamps", []) if now - t < 60]
+    total = int(st.session_state.get("_sela_ai_total", 0))
+    if use_ai and len(stamps) >= int(cfg.get("per_minute", 15)):
+        use_ai = False  # lewat batas AI: SELA tetap menjawab dengan otak lokal
+    if use_ai and total >= int(cfg.get("per_session", 400)):
+        use_ai = False
+    stamps.append(now)
+    st.session_state["_sela_ai_stamps"] = stamps
+    st.session_state["_sela_ai_total"] = total + 1
+    try:
+        if _sla_source_version:
+            payload = dict(_sela_full_upload_payload_cached(
+                _sla_source_version, periode_col, _sela_full_history_source))
+            active = _sela_active_payload_cached(
+                _sla_source_version, tuple(selected_periode), periode_col, df_filtered)
+        else:
+            payload = dict(build_sela_payload(df_filtered, periode_col))
+            active = None
+        if active and request.get("scope") == "active":
+            payload["active_scope"] = active
+        elif active and len(df_filtered) != len(_sela_full_history_source):
+            payload["active_scope"] = active
+        index = sela_brain.get_index(_sla_source_version or "local-full", _sela_full_history_source,
+                                     periode_col, parse_sla, parse_period_label_to_timestamp)
+        result = None
+        if use_ai and sela_brain is not None:
+            # Pertanyaan yang jelas tentang data dijawab lokal bila mode AI "fallback".
+            result = sela_brain.answer(cfg, request, payload, index, _sela_ai_read_kpi())
+            if not (result and result.get("ok") and result.get("text")):
+                result = None
+        if result is None and sela_local is not None:
+            lstate = st.session_state.setdefault("_sela_local_state", {})
+            result = sela_local.respond(request, lstate, index, payload, _sela_ai_read_kpi(),
+                                        engine_answer=str(request.get("engine_answer") or ""),
+                                        engine_kind=str(request.get("engine_kind") or "data"))
+        if result is None:
+            result = {"ok": False, "error": "otak lokal tidak tersedia"}
+    except Exception as exc:
+        result = {"ok": False, "error": f"gagal memproses pertanyaan: {exc}"}
+    result["id"] = rid
+    return result
+
+
+def _sela_ai_bridge_body():
+    cfg = sela_brain.load_config(st.secrets) if sela_brain is not None else {"enabled": False}
+    try:
+        sela_brain.warm_index_async(_sla_source_version or "local-full", _sela_full_history_source,
+                                    periode_col, parse_sla, parse_period_label_to_timestamp)
+    except Exception:
+        pass
+    bridge_key = "sela_ai_bridge_v20"
+    last = st.session_state.get("_sela_ai_last_response")
+    pending = st.session_state.get(bridge_key)
+    if isinstance(pending, dict) and pending.get("id") and (not last or last.get("id") != pending.get("id")):
+        last = _sela_ai_process(pending, cfg)
+        st.session_state["_sela_ai_last_response"] = last
+    _pub = {"enabled": True, "provider": cfg.get("provider") if cfg.get("enabled") else None,
+            "label": cfg.get("label") if cfg.get("enabled") else "SELA lokal",
+            "mode": cfg.get("mode", "all") if cfg.get("enabled") else "local"}
+    value = _sela_ai_bridge_component(config=_pub, response=last, key=bridge_key, default=None)
+    if isinstance(value, dict) and value.get("id") and (not last or last.get("id") != value.get("id")):
+        st.session_state["_sela_ai_last_response"] = _sela_ai_process(value, cfg)
+        try:
+            st.rerun(scope="fragment")
+        except (TypeError, _SelaStAPIError):
+            st.rerun()
+
+
+_sela_ai_bridge_component = None
+_sela_ai_enabled_now = False
+if (sela_brain is not None or sela_local is not None) and os.path.isdir(_SELA_AI_BRIDGE_DIR):
+    try:
+        _sela_ai_enabled_now = True  # otak lokal selalu aktif; AI hanyalah tambahan
+        if _sela_ai_enabled_now:
+            _sela_ai_bridge_component = components.declare_component("sela_ai_bridge", path=_SELA_AI_BRIDGE_DIR)
+    except Exception:
+        _sela_ai_bridge_component = None
+
+if st.session_state["sela_modeless_open_v19"] and _sela_ai_bridge_component is not None:
+    st.markdown("""
+    <style>
+    /* Jembatan AI SELA: tidak terlihat dan tidak mengubah tata letak dashboard. */
+    .st-key-sela_ai_bridge_host_v20 {
+        position:fixed!important;left:-20px!important;top:-20px!important;
+        width:1px!important;height:1px!important;overflow:hidden!important;
+        opacity:0!important;pointer-events:none!important;z-index:-1!important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    _sela_fragment_api = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)
+    _sela_ai_bridge_run = _sela_fragment_api(_sela_ai_bridge_body) if _sela_fragment_api else _sela_ai_bridge_body
+    try:
+        _sela_ai_host = st.container(key="sela_ai_bridge_host_v20")
+    except TypeError:
+        _sela_ai_host = st.container()
+    with _sela_ai_host:
+        try:
+            _sela_ai_bridge_run()
+        except Exception as _sela_ai_exc:  # jembatan gagal -> SELA tetap mode lokal
+            st.session_state["_sela_ai_bridge_error"] = str(_sela_ai_exc)
 
 # Performance-safe user settings preservation for dynamic tabs.
 if _SLA_LAZY_TABS:

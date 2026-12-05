@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>SELA AI Bridge</title>
+  <style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}</style>
+</head>
+<body>
+<script>
+/*
+  SELA AI Bridge — komponen Streamlit tak terlihat (tinggi 0 px).
+  Tugasnya hanya meneruskan pertanyaan dari jendela SELA ke Python (yang memegang
+  API key secara aman di server), lalu mengembalikan jawabannya ke SELA.
+  Tidak ada API key, data mentah, atau logika bisnis di file ini.
+*/
+(function () {
+  "use strict";
+  var pending = {};
+  var state = { ready: false, enabled: false, label: "", mode: "all", provider: null };
+
+  function post(type, extra) {
+    var msg = { isStreamlitMessage: true, type: type };
+    if (extra) { for (var k in extra) { msg[k] = extra[k]; } }
+    window.parent.postMessage(msg, "*");
+  }
+
+  function makeId() {
+    return "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  window.__SELA_AI_BRIDGE__ = {
+    version: 1,
+    isReady: function () { return state.ready; },
+    isEnabled: function () { return state.ready && state.enabled; },
+    info: function () { return { ready: state.ready, enabled: state.enabled, label: state.label, mode: state.mode, provider: state.provider }; },
+    ask: function (request) {
+      return new Promise(function (resolve) {
+        var id = makeId();
+        pending[id] = resolve;
+        var value = {};
+        for (var k in (request || {})) { value[k] = request[k]; }
+        value.id = id;
+        post("streamlit:setComponentValue", { value: value, dataType: "json" });
+      });
+    }
+  };
+
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data || {};
+    if (data.type !== "streamlit:render") return;
+    var args = data.args || {};
+    var cfg = args.config || {};
+    state.ready = true;
+    state.enabled = !!cfg.enabled;
+    state.label = cfg.label || "";
+    state.mode = cfg.mode || "all";
+    state.provider = cfg.provider || null;
+    var resp = args.response;
+    if (resp && resp.id && pending[resp.id]) {
+      var done = pending[resp.id];
+      delete pending[resp.id];
+      done(resp);
+    }
+  });
+
+  post("streamlit:componentReady", { apiVersion: 1 });
+  post("streamlit:setFrameHeight", { height: 0 });
+})();
+</script>
+</body>
+</html>

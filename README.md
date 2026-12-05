@@ -27,3 +27,13 @@ Minimal kolom:
 
 ## 📄 Lisensi
 MIT License
+
+## ✨ SELA v20 — Mode Percakapan AI
+SELA kini bisa diajak ngobrol bebas (data, obrolan santai, pengetahuan umum) bila API key AI
+ditambahkan di **Streamlit Secrets**, misalnya `GEMINI_API_KEY = "..."`.
+Tanpa API key, SELA tetap berjalan seperti biasa (mode lokal). Panduan lengkap: `PANDUAN_SELA_AI.md`.
+
+## ✨ SELA v21 — Otak Lokal Cerdas + 3D Natural
+- `sela_local.py`: obrolan/persona, utilitas, dan analisis data seluruh Excel tanpa API. Aktif otomatis; AI (bila dikonfigurasi) tetap diprioritaskan dengan otak lokal sebagai cadangan.
+- Animasi 3D: lip-sync viseme bahasa Indonesia, ekspresi, tatapan, dan gestur. Model kustom lewat Secrets `SELA_AVATAR_URL`.
+- Fitur lain tidak diubah. Lihat `PANDUAN_SELA_AI.md`.
