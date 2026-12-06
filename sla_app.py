@@ -10679,6 +10679,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     let mouthStartAt = 0;
     let mouthChangeAt = 0;
     let mouthTargetShape = 0;
+    let selaShapeAt = 0;
     let mouthFrameIndex = 0;
     let mouthText = '';
     let lastWordCueAt = 0;
@@ -10811,8 +10812,15 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           selaPlanned = true;
           let best = '', bw = 0;
           for(const k in tgt.vis){ if(tgt.vis[k] > bw){ bw = tgt.vis[k]; best = k; } }
-          const shapeOf = {aa:3, E:2, I:1, O:4, U:4, PP:0, FF:1, TH:1, DD:1, kk:1, CH:2, SS:1, nn:1, RR:1};
-          mouthTargetShape = best ? shapeOf[best] : (tgt.jaw > .04 ? mouthTargetShape : 0);
+          const shapeOf = {aa:3, E:2, I:1, O:4, U:4, PP:0, FF:1};
+          // Mulut manusia terlihat bergerak per suku kata: konsonan seperti t, d, s, n, k hampir tidak
+          // mengubah bentuk bibir. Hanya bibir menutup (b, p, m), gigi-bibir (f, v), dan vokal yang terlihat.
+          let cand = best ? (best in shapeOf ? shapeOf[best] : mouthTargetShape) : (tgt.jaw > .04 ? mouthTargetShape : 0);
+          // Bentuk tidak berganti lebih cepat dari ~90 ms (kecuali menutup), agar tidak bergetar.
+          const nowShape = performance.now();
+          if(cand !== mouthTargetShape && cand !== 0 && nowShape - selaShapeAt < 90) cand = mouthTargetShape;
+          if(cand !== mouthTargetShape) selaShapeAt = nowShape;
+          mouthTargetShape = cand;
         }
       }
       if(!selaPlanned && mouthSpeaking && ts >= mouthChangeAt){
