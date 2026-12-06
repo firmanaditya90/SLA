@@ -11307,7 +11307,23 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       }
       return chunks;
     }
+    // Versi lisan: seperti orang bicara. Teks di layar tidak diubah.
+    function selaSpokenText(value){
+      return String(value || '').split(SELA_NL)
+        .map(line => line.trim())
+        // catatan sumber data dan keterangan panel cukup dibaca di layar
+        .filter(line => line && line.indexOf('Dasar data:') !== 0 && line.indexOf('Saya juga menampilkan') !== 0)
+        .map(line => line.replace(/^([-•*]|[0-9]+[.)]) +/, ''))
+        .map(line => /[.!?:;,]$/.test(line) ? line : line + '.')
+        .join(' ')
+        .replace(/[*#_`]/g, '')
+        .replace(/ *[|] */g, ', ')
+        .replace(/ vs[.]? /gi, ' dibanding ')
+        .replace(/ s[.]d[.] /gi, ' sampai ')
+        .replace(/ trx([ .,)])/gi, ' transaksi$1');
+    }
     function speak(text){
+      text = selaSpokenText(text);
       if(mouthDemoTimer){clearTimeout(mouthDemoTimer);mouthDemoTimer=null;}
       if(mouthDemoBtn)mouthDemoBtn.textContent='▶ Demo Ekspresi · 6 dtk';
       const sequence=++speakingGeneration;
@@ -13099,14 +13115,16 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       // Daya ingat: catatan disimpan di browser ini agar tidak hilang saat halaman dimuat ulang.
       try{ request.memory = JSON.parse(window.localStorage.getItem('sela_notes_v1') || '[]'); }catch(e){}
       // Perintah ingatan dan pertanyaan istilah hanya bisa dijawab server: jangan dijawab dulu oleh mesin data.
-      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|maksudnya|jelaskan|jelasin|definisi|pengertian|kepanjangan|singkatan|percepat|mempercepat|tips|analisis|analisa|evaluasi|insight|penyebab|kenapa|mengapa)([ ,:?]|$)/i.test(q);
+      // Hanya perintah ingatan dan pertanyaan istilah; analisis tetap dijawab cepat lalu dilengkapi server.
+      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|definisi|pengertian|kepanjangan|singkatan)([ ,:?]|$)/i.test(q);
       const budget = serverOnly ? 0 : (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
       let early = false;
       // Pertanyaan yang tidak dikenali tetap menunggu server, tetapi SELA langsung memberi tanda sudah mendengar.
       let fillerTimer = budget ? null : setTimeout(() => {
         fillerTimer = null;
         if(ticket !== selaAITicket) return;
-        speak('Sebentar ya, saya cek dulu.');
+        const fillers = ['Sebentar ya, saya cek dulu.', 'Oke, saya lihat dulu ya.', 'Hmm, sebentar ya.', 'Siap, tunggu sebentar ya.'];
+        speak(fillers[Math.floor(Math.random() * fillers.length)]);
       }, 800);
       let earlyTimer = budget ? setTimeout(() => {
         earlyTimer = null;
@@ -13139,7 +13157,8 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
             cineLastAnswer = full;
             if(advisorMode === 'overview') cineTextBody.textContent = full;
           }
-          statusLine.textContent = 'Status: jawaban SELA sudah selesai.';
+          // Lama proses di server ditampilkan agar sumber kelambatan bisa dilacak.
+          statusLine.textContent = 'Status: jawaban SELA sudah selesai' + (r && r.ms >= 0 ? ' (server ' + r.ms + ' ms)' : '') + '.';
           return;
         }
         const ok = Boolean(r && r.ok && r.text);
