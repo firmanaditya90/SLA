@@ -10821,6 +10821,10 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           if(cand !== mouthTargetShape && cand !== 0 && nowShape - selaShapeAt < 90) cand = mouthTargetShape;
           if(cand !== mouthTargetShape) selaShapeAt = nowShape;
           mouthTargetShape = cand;
+        }else if(tgt.done){
+          // Rencana bagian ini selesai: bibir menutup sampai bagian berikutnya benar-benar berbunyi.
+          mouthTargetShape = 0;
+          selaPlanned = true;
         }
       }
       if(!selaPlanned && mouthSpeaking && ts >= mouthChangeAt){
@@ -11400,7 +11404,10 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       selaSpeaking = true;
       let completed=false;
       let spokenChunks=0;
-      setAvatarState('speaking');
+      // Suara online (mis. Google) butuh beberapa detik mengunduh sebelum berbunyi. Selama itu SELA
+      // terlihat "menyiapkan"; bibir baru bergerak ketika browser melaporkan suara mulai (utt.onstart).
+      setAvatarState('thinking');
+      setTimeout(()=>{ if(sequence===speakingGeneration && !completed && !femaleAvatar.classList.contains('speaking')) setAvatarState('speaking'); }, 7000);
       statusLine.textContent='Status: SELA menyiapkan suara.';
       const finish=(hasError)=>{
         if(sequence!==speakingGeneration||completed)return;
