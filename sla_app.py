@@ -13096,7 +13096,11 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       let askInfo = {}; try{ askInfo = bridge.info() || {}; }catch(e){}
       // Jawab instan: bila server belum membalas dalam batas waktu, pakai hasil hitung yang sudah ada.
       // Jawaban server yang menyusul ditambahkan di bawahnya (tidak dibacakan ulang).
-      const budget = (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
+      // Daya ingat: catatan disimpan di browser ini agar tidak hilang saat halaman dimuat ulang.
+      try{ request.memory = JSON.parse(window.localStorage.getItem('sela_notes_v1') || '[]'); }catch(e){}
+      // Perintah ingatan dan pertanyaan istilah hanya bisa dijawab server: jangan dijawab dulu oleh mesin data.
+      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|maksudnya|jelaskan|jelasin|definisi|pengertian|kepanjangan|singkatan|percepat|mempercepat|tips|analisis|analisa|evaluasi|insight|penyebab|kenapa|mengapa)([ ,:?]|$)/i.test(q);
+      const budget = serverOnly ? 0 : (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
       let early = false;
       // Pertanyaan yang tidak dikenali tetap menunggu server, tetapi SELA langsung memberi tanda sudah mendengar.
       let fillerTimer = budget ? null : setTimeout(() => {
@@ -13121,6 +13125,8 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       selaAIAsk(bridge, request, askInfo.mode === 'local' ? 20000 : 65000).then(r => {
         if(earlyTimer){ clearTimeout(earlyTimer); earlyTimer = null; }
         if(fillerTimer){ clearTimeout(fillerTimer); fillerTimer = null; }
+        // Disimpan sebelum cek tiket, agar catatan tidak hilang bila pengguna cepat bertanya lagi.
+        if(r && Array.isArray(r.memory)){ try{ window.localStorage.setItem('sela_notes_v1', JSON.stringify(r.memory)); }catch(e){} }
         if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
         selaTyping(false);
         if(early){

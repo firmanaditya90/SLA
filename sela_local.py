@@ -27,6 +27,14 @@ try:
     import sela_brain as sb
 except Exception:  # pragma: no cover
     sb = None
+try:
+    import sela_knowledge as sk
+except Exception:  # pragma: no cover - tanpa modul ini SELA tetap berjalan seperti biasa
+    sk = None
+try:
+    import sela_insight as si
+except Exception:  # pragma: no cover
+    si = None
 
 WIB = timezone(timedelta(hours=7))
 STAGES = ("FUNGSIONAL", "VENDOR", "KEUANGAN", "PERBENDAHARAAN", "TOTAL WAKTU")
@@ -1397,6 +1405,23 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
         if engine_kind == "report" and engine_answer:
             result = {"text": engine_answer, "mood": "neutral", "gesture": "index", "source": "engine"}
 
+        # 1b. daya ingat: "ingat bahwa ...", "apa yang kamu ingat", "lupakan semua"
+        notes = state.get("notes", [])
+        if sk is not None:
+            # catatan dari browser dipakai agar tetap ingat setelah halaman dimuat ulang
+            if "memory" in request:
+                notes = state["notes"] = sk.clean_notes(request.get("memory"))
+            if result is None:
+                mem = sk.memory_reply(raw, notes)
+                if mem:
+                    text, changed = mem
+                    if changed is not None:
+                        state["notes"] = changed
+                    result = {"text": text,
+                              "mood": "happy", "gesture": "", "source": "memory"}
+                    if changed is not None:
+                        result["memory"] = changed
+
         # 2. persona & obrolan
         if result is None:
             persona = _persona(q, raw, now, state)
@@ -1420,6 +1445,14 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
             gl = _glossary(q, state)
             if gl:
                 result = {"text": gl, "mood": "neutral", "gesture": "index", "source": "glossary"}
+        if result is None and sk is not None:
+            know = sk.knowledge_reply(q) or sk.general_reply(q)
+            if know:
+                result = {"text": know, "mood": "neutral", "gesture": "index", "source": "knowledge"}
+            else:
+                chat = sk.chat_reply(q, lambda options: _pick(state, "chat", options))
+                if chat:
+                    result = {"text": _casualize(chat, state), "mood": "happy", "gesture": "", "source": "persona"}
 
         # 3b. permintaan visual (grafik/tabel/poster/briefing): panel dibuat mesin SELA, teksnya dipakai apa adanya
         if result is None and engine_answer and str(request.get("advisor_mode") or "overview") != "overview":
@@ -1427,6 +1460,16 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
 
         if quick and result is None:
             return None  # butuh data/indeks: biarkan jalur lengkap yang menjawab
+
+        # 3c. analisis otomatis: kondisi, penyebab, saran (hanya pertanyaan umum tanpa objek tertentu)
+        if result is None and idx is not None and si is not None and si.wants_insight(q):
+            try:
+                insight = si.build_insight(idx.frame, kpi)
+            except Exception:
+                insight = None
+            if insight:
+                result = {"text": _casualize("Oke, saya bedah datanya ya.\n" + insight, state), "mood": "neutral",
+                          "gesture": "index", "source": "data", "used_detail": True}
 
         # 4. analisis data berbasis seluruh Excel
         if result is None and idx is not None:
@@ -1458,7 +1501,7 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
 
 def _lead(state: dict) -> str:
     if random.random() < 0.45:
-        return _pick(state, "lead", ["Baik, ", "Oke, ", "Siap, ", "Tentu, "]).replace(", ", ". ", 1) if False else _pick(state, "lead", ["Baik. ", "Oke. ", "Siap. ", "Tentu. "])
+        return _pick(state, "lead", ["Baik, ", "Oke, ", "Siap, ", "Tentu, "]).replace(", ", ". ", 1) if False else _pick(state, "lead", ["Baik. ", "Oke. ", "Siap. ", "Tentu. ", "Oke, ini yang saya temukan. ", "Sudah saya cek ya. "])
     return ""
 
 
