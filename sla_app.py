@@ -10803,7 +10803,19 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         // Do not render frames while tab is hidden. Resume when visible.
         return;
       }
-      if(mouthSpeaking && ts >= mouthChangeAt){
+      let selaPlanned = false;
+      if(mouthSpeaking && typeof sela3DPlan !== 'undefined' && sela3DPlan.length){
+        // Letter-by-letter viseme plan (Indonesian orthography) instead of a random pattern.
+        const tgt = selaVisemeTargets(sela3DPlan, performance.now() - sela3DPlanStart);
+        if(!tgt.done){
+          selaPlanned = true;
+          let best = '', bw = 0;
+          for(const k in tgt.vis){ if(tgt.vis[k] > bw){ bw = tgt.vis[k]; best = k; } }
+          const shapeOf = {aa:3, E:2, I:1, O:4, U:4, PP:0, FF:1, TH:1, DD:1, kk:1, CH:2, SS:1, nn:1, RR:1};
+          mouthTargetShape = best ? shapeOf[best] : (tgt.jaw > .04 ? mouthTargetShape : 0);
+        }
+      }
+      if(!selaPlanned && mouthSpeaking && ts >= mouthChangeAt){
         const pattern = expressionSequence[mouthFrameIndex % expressionSequence.length];
         const elapsed = Math.max(0, ts - mouthStartAt);
         const wordFresh = lastWordCueAt && ts-lastWordCueAt < 260;
@@ -10995,6 +11007,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       }
       return {vis:res, jaw:jaw, done:false};
     }
+    let selaNodImpulse = 0;
     const SELA_VIS_NAMES = ['aa','E','I','O','U','PP','FF','TH','DD','kk','CH','SS','nn','RR'];
     let sela3DPlan = [];
     let sela3DPlanStart = 0;
@@ -11014,6 +11027,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       // Browser exposes only word boundaries (no audio), so re-plan from the current word.
       sela3DWordPulse = performance.now();
       sela3DBrowPulse = 1;
+      selaNodImpulse = Math.min(1.4, selaNodImpulse + (typeof rest === 'string' && rest.length > 5 ? .55 : .3));
       if(typeof rest === 'string' && rest.length){
         sela3DPlan = selaVisemePlan(rest, sela3DRate);
         sela3DPlanStart = performance.now();
@@ -13073,7 +13087,8 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         client_now: (function(){ const d = new Date(); const p = n => String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); })(),
         history: selaAIHistory.slice(-12)
       };
-      selaAIAsk(bridge, request, 65000).then(r => {
+      let askInfo = {}; try{ askInfo = bridge.info() || {}; }catch(e){}
+      selaAIAsk(bridge, request, askInfo.mode === 'local' ? 20000 : 65000).then(r => {
         if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
         selaTyping(false);
         const ok = Boolean(r && r.ok && r.text);
@@ -13093,7 +13108,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         if(!ok){
           const reason = (r && r.error) ? String(r.error).slice(0, 160) : 'tidak diketahui';
           try{ console.warn('[SELA AI] memakai jawaban lokal:', reason); }catch(e){}
-          setTimeout(() => { statusLine.textContent = 'Status: AI sedang tidak tersedia (' + reason + '). SELA memakai jawaban lokal.'; }, 2500);
+          setTimeout(() => { statusLine.textContent = askInfo.mode === 'local' ? 'Status: server SELA lambat merespons, memakai jawaban bawaan.' : 'Status: AI sedang tidak tersedia (' + reason + '). SELA memakai jawaban lokal.'; }, 2500);
         }
       });
     }
@@ -13252,6 +13267,49 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     });
 
     populateMetrics();
+
+    // ===== SELA v22 hidup: gerak organik 2.5D (napas, ayun kepala, anggukan, tilt) =====
+    // Foto 2D tidak punya tulang 3D; ini meniru gerak tubuh lewat perspektif halus yang
+    // bergerak kontinu (bukan loop CSS kaku). Aktif hanya saat kartu SELA terlihat.
+    (function(){
+      const wrap = femaleAvatar.closest('.avatar-wrap');
+      if(!wrap || selaReducedMotion) return;
+      wrap.style.transformOrigin = '50% 78%';
+      wrap.style.willChange = 'transform';
+      let last = performance.now();
+      let yaw = 0, pitch = 0, roll = 0, lift = 0, sway = 0, breath = 0;
+      const seed = Math.random() * 100;
+      function loop(now){
+        requestAnimationFrame(loop);
+        if(document.hidden || sela3DActive) return;
+        const dt = Math.min(64, now - last); last = now;
+        const t = now / 1000 + seed;
+        const speaking = femaleAvatar.classList.contains('speaking');
+        const listening = femaleAvatar.classList.contains('listening');
+        const thinking = femaleAvatar.classList.contains('thinking');
+        const amp = speaking ? 1 : thinking ? .8 : listening ? .7 : .45;
+        // organic noise: incommensurate sines, never repeats visibly
+        let ty = Math.sin(t * .61) * 2.4 + Math.sin(t * 1.13 + 1.7) * 1.2;
+        let tp = Math.sin(t * .47 + .8) * 1.5 + Math.sin(t * .93) * .6;
+        let tr = Math.sin(t * .39 + 2.1) * 1.0 + Math.sin(t * .83) * .4;
+        let tl = 0, ts_ = Math.sin(t * .31 + .4) * 2.2;
+        ty *= amp; tp *= amp; tr *= amp; ts_ *= amp;
+        if(listening){ tr += 1.6; tp -= .4; }                    // head tilt like attentive listening
+        if(thinking){ ty += 2.6; tp -= 1.4; tr -= .8; }          // glance aside and up
+        if(speaking){
+          selaNodImpulse = Math.max(0, selaNodImpulse - dt / 380);
+          tp += selaNodImpulse * 1.9;                            // nod on emphasis words
+          tl += selaNodImpulse * 2.4;
+          ty += Math.sin(t * 2.1) * .5;
+        } else { selaNodImpulse = Math.max(0, selaNodImpulse - dt / 300); }
+        const k = 1 - Math.exp(-dt / 140);
+        yaw += (ty - yaw) * k; pitch += (tp - pitch) * k; roll += (tr - roll) * k;
+        lift += (tl - lift) * k; sway += (ts_ - sway) * k;
+        breath = Math.sin(t * 1.55) * .0042 + Math.sin(t * .62) * .0016;   // ~0.25 Hz chest rise
+        wrap.style.transform = 'perspective(1000px) translate3d(' + sway.toFixed(2) + 'px,' + (lift * -1 + breath * -300).toFixed(2) + 'px,0) rotateY(' + yaw.toFixed(2) + 'deg) rotateX(' + pitch.toFixed(2) + 'deg) rotateZ(' + roll.toFixed(2) + 'deg) scale(' + (1 + breath + .004).toFixed(4) + ')';
+      }
+      requestAnimationFrame(loop);
+    })();
     selaFrameExpanded(false);
     selaAIStatusIntro();
     // v18 remains visually idle until a question is asked, avoiding unnecessary visual rendering.
@@ -13372,19 +13430,35 @@ def _sela_ai_process(request, cfg):
     stamps.append(now)
     st.session_state["_sela_ai_stamps"] = stamps
     st.session_state["_sela_ai_total"] = total + 1
+    _t0 = time.time()
+    # Jalur cepat: obrolan, hitungan, tanggal, istilah tidak butuh data sama sekali.
+    if not use_ai and sela_local is not None:
+        try:
+            lstate = st.session_state.setdefault("_sela_local_state", {})
+            fast = sela_local.respond(request, lstate, None, None, None,
+                                      engine_answer=str(request.get("engine_answer") or ""),
+                                      engine_kind=str(request.get("engine_kind") or "data"), quick=True)
+        except Exception:
+            fast = None
+        if fast:
+            fast["id"] = rid
+            fast["ms"] = int((time.time() - _t0) * 1000)
+            return fast
     try:
-        if _sla_source_version:
-            payload = dict(_sela_full_upload_payload_cached(
-                _sla_source_version, periode_col, _sela_full_history_source))
-            active = _sela_active_payload_cached(
-                _sla_source_version, tuple(selected_periode), periode_col, df_filtered)
-        else:
-            payload = dict(build_sela_payload(df_filtered, periode_col))
-            active = None
-        if active and request.get("scope") == "active":
-            payload["active_scope"] = active
-        elif active and len(df_filtered) != len(_sela_full_history_source):
-            payload["active_scope"] = active
+        payload = {}
+        if use_ai:  # payload berat hanya dibutuhkan AI; otak lokal cukup memakai indeks
+            if _sla_source_version:
+                payload = dict(_sela_full_upload_payload_cached(
+                    _sla_source_version, periode_col, _sela_full_history_source))
+                active = _sela_active_payload_cached(
+                    _sla_source_version, tuple(selected_periode), periode_col, df_filtered)
+            else:
+                payload = dict(build_sela_payload(df_filtered, periode_col))
+                active = None
+            if active and request.get("scope") == "active":
+                payload["active_scope"] = active
+            elif active and len(df_filtered) != len(_sela_full_history_source):
+                payload["active_scope"] = active
         index = sela_brain.get_index(_sla_source_version or "local-full", _sela_full_history_source,
                                      periode_col, parse_sla, parse_period_label_to_timestamp)
         result = None
@@ -13403,6 +13477,7 @@ def _sela_ai_process(request, cfg):
     except Exception as exc:
         result = {"ok": False, "error": f"gagal memproses pertanyaan: {exc}"}
     result["id"] = rid
+    result["ms"] = int((time.time() - _t0) * 1000)
     return result
 
 

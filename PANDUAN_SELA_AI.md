@@ -129,3 +129,11 @@ Pakaian/rupa ditentukan oleh **file model 3D (.glb)**, bukan kode. Model bawaan 
 Bila model gagal dimuat, SELA otomatis kembali ke avatar 2D.
 
 Catatan: berkas `Sela.glb` di repo tidak dipakai aplikasi dan menyerupai wajah orang sungguhan (lisensi CC-BY). Disarankan dihapus bila tidak diperlukan.
+
+---
+
+## v22 — Perbaikan kecepatan, pantun, dan gerak
+- **Lebih cepat**: obrolan, hitungan, tanggal, dan istilah kini dijawab lewat jalur cepat tanpa menyiapkan data berat. Bila server tidak merespons dalam 20 detik, SELA memakai jawaban bawaan agar tidak menggantung.
+- **Pantun & lelucon**: 18 pantun jenaka bertopik (kopi, lembur, gajian, mantan, SLA, revisi, hujan, kucing, rapat, wifi, dll) plus 25 lelucon, tidak mengulang sebelum habis. Ketik "pantun tentang kopi" atau cukup "lagi".
+- **Gerak avatar 2D**: kepala bergerak organik (napas, ayun, anggukan saat menekankan kata, miring saat mendengar, melirik saat berpikir) dan bibir mengikuti huruf per huruf.
+- Catatan jujur: foto 2D tidak punya tulang 3D, jadi gerakannya "2,5D". Gerak tubuh 3D sungguhan membutuhkan model 3D (.glb) dan tombol "3D Beta".

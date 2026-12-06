@@ -132,6 +132,36 @@ def _pick(state: dict, key: str, options: list):
     return options[i]
 
 
+def _draw(state: dict, key: str, pool: list):
+    """Ambil acak tanpa mengulang sebelum semua item pernah keluar (kantong acak)."""
+    bags = state.setdefault("_bags", {})
+    bag = bags.get(key)
+    if not bag:
+        bag = list(range(len(pool)))
+        random.shuffle(bag)
+        last = state.get("_used", {}).get("bag_" + key)
+        if len(bag) > 1 and bag[-1] == last:
+            bag[0], bag[-1] = bag[-1], bag[0]
+        bags[key] = bag
+    i = bag.pop()
+    state.setdefault("_used", {})["bag_" + key] = i
+    return pool[i]
+
+
+def _pantun_for(q: str, state: dict) -> str:
+    hits = []
+    for tags, text in PANTUN_DB:
+        words = tags.split()
+        if any(re.search(r"\b" + re.escape(w), q) for w in words):
+            hits.append(text)
+    pool = hits if hits else PANTUN
+    text = _draw(state, "pantun_topic" if hits else "pantun", pool)
+    if random.random() < .5:
+        text += "\n\n" + random.choice(["Hehe, kurang gokil? Sebut topiknya, misalnya " + PANTUN_TOPIC_HINT + ".",
+                                         "Mau lagi? Bilang saja \"lagi\", atau sebut topiknya: " + PANTUN_TOPIC_HINT + "."])
+    return text
+
+
 def _daypart(now: datetime) -> str:
     h = now.hour
     if 4 <= h < 11:
@@ -168,15 +198,45 @@ JOKES = [
     "Dokumen revisi itu seperti boomerang: dilempar dengan penuh harapan, kembalinya selalu tepat waktu.",
     "Kenapa semut tidak pernah sakit? Karena dia selalu minum semut-vitamin. Maaf ya, jokes bapak-bapak.",
     "Apa yang selalu naik tapi tidak pernah turun? Umur. Dan jumlah email yang belum dibaca.",
+    "Kata Excel ke Word: kamu kok santai banget? Word jawab: ya karena aku tidak pernah ditanya 'rumusnya mana?'.",
+    "Rapat yang katanya cuma lima menit itu seperti diskon 'sisa satu hari': kelihatannya singkat, ujung-ujungnya lama.",
+    "Orang bilang waktu adalah uang. Tapi kok gajian cepat habis, sedangkan jam kerja terasa lama? Mungkin kursnya lagi jelek.",
+    "Kenapa pensil tidak pernah ikut rapat? Karena kalau salah, dia bisa dihapus. Kita yang kena revisi.",
+    "Saya pernah mencoba diet data: kurangi kolom, tambah filter. Hasilnya, laporan tetap berat tapi lebih rapi.",
+    "Mengapa laptop suka tiba-tiba update saat kita buru-buru? Karena dia ingin ikut merasakan deadline.",
+    "Ada tiga hal yang selalu terjadi saat dikejar tenggat: kopi habis, wifi lemot, dan file yang tadi baik-baik saja jadi tidak bisa dibuka.",
+    "Kalau semut kerja lembur, apa yang dia bilang? 'Aduh, gula gajinya belum cair'.",
+    "Kenapa angka tujuh tidak mau jadi laporan? Karena dia takut dibilang 'sembilan, eh salah ketik'.",
+    "Tahukah kamu kenapa kucing tidak pernah jadi auditor? Karena dia terlalu suka menjatuhkan barang dari meja, bukan menelitinya.",
+    "Kata kalender: tanggal merah itu seperti sinyal kuat, kelihatan indah tapi cepat hilang.",
+    "Saya tidak takut hari Senin. Saya hanya sedikit trauma dengan notifikasinya.",
+    "Ada yang tanya apa bedanya jam lima sore dan jam delapan pagi. Jawabannya: yang satu bikin semangat pulang, yang lain bikin semangat tidur lagi.",
+    "Kenapa mouse selalu ketakutan? Karena di dekatnya ada 'kucing', kabelnya digigit, dan kliknya dimarahi.",
+    "Orang sabar disayang Tuhan. Orang yang menunggu loading juga disayang, karena Tuhan tahu itu ujian berat.",
 ]
-PANTUN = [
-    "Pergi ke Merak naik kapal feri, singgah sebentar beli kopi. Kalau SLA cepat setiap hari, hati atasan pasti berseri.",
-    "Ombak tenang di Selat Sunda, burung camar terbang tinggi. Kerja rapi tak tertunda, dokumen beres hati pun happy.",
-    "Buah mangga buah kedondong, dibeli satu di pasar pagi. Kalau ada yang mau ditanyakan, jangan sungkan panggil saya lagi.",
-    "Jalan-jalan ke Bakauheni, jangan lupa bawa bekal. Verifikasi cepat dan teliti, kerjaan pun jadi ringan dan tuntas.",
-    "Kapal berlayar menuju pulau, ombaknya tenang angin sepoi. Semangat terus walau lelah, besok target pasti tercapai.",
-    "Makan siang dengan sambal terasi, tambah lauk ikan bakar. Jangan lupa istirahat dan minum air, supaya badan tetap segar.",
+# (kata_kunci_topik, pantun) — rima a-b-a-b, nada jenaka
+PANTUN_DB = [
+    ("kopi pagi ngantuk", "Pergi ke pasar membeli pepaya,\nPulangnya mampir ke warung kopi.\nKalau belum ngopi rasanya hampa,\nMata melek tapi nyawa belum kembali."),
+    ("lembur malam kerja", "Burung hantu hinggap di dahan,\nMatanya melek sampai pagi.\nAku lembur tak ada kawan,\nDitemani Excel yang tak mau pergi."),
+    ("gaji gajian uang tanggal", "Tanggal muda beli sepatu,\nTanggal tua makan mi rebus.\nGajian cair hati pun rindu,\nTiga hari saldo langsung tergerus."),
+    ("mantan cinta galau", "Makan bakso tambah sambal,\nPedasnya bikin telinga berasap.\nMantan lewat pura-pura kenal,\nSenyum manis seketika lenyap."),
+    ("sla dokumen kapal feri target", "Kapal berlayar, ombak tenang,\nCamar terbang di langit biru.\nDokumen beres, hati senang,\nSLA cepat, bos tersipu malu."),
+    ("revisi koreksi kerja dokumen", "Burung camar terbang bebas,\nHinggap sebentar di tiang kapal.\nRevisi datang tak kenal batas,\nDan naskah itu belum juga final."),
+    ("makan lapar siang", "Siang-siang makan soto ayam,\nPakai kerupuk, kuahnya panas.\nPerut keroncongan tak bisa diam,\nKonsentrasi hilang tak berbekas."),
+    ("hujan cuaca banjir", "Hujan turun membasahi jalan,\nGenangan air setinggi mata kaki.\nBerangkat kerja penuh perjuangan,\nSampai kantor sepatu jadi akuarium mini."),
+    ("kucing hewan", "Kucing oren tidur di kursi,\nMimpinya ikan sebesar paus.\nAku kerja tak kenal henti,\nDia santai, aku yang kurus."),
+    ("gebetan naksir gombal cinta", "Gebetan lewat jantung berdegup,\nSenyumnya manis semanis madu.\nMau menyapa lidah malah kuncup,\nAkhirnya cuma diam dan malu."),
+    ("senin bos tugas", "Hari Senin mata masih sayu,\nKopi pahit jadi penyelamat.\nBos datang bawa tugas baru,\nSemangat pun mendadak sekarat."),
+    ("wifi internet lemot error", "Wifi lemot hatiku remuk,\nLoading muter bagai gasing.\nKutunggu-tunggu sampai ngantuk,\nAkhirnya error, kepala pusing."),
+    ("rapat meeting", "Katanya rapat cuma sejam,\nNyatanya sampai petang menjelang.\nPerut lapar mata pun kelam,\nNotulen kosong, hanya ingin pulang."),
+    ("printer mesin macet", "Printer macet saat dibutuhkan,\nKertas nyangkut di dalam mesin.\nDibujuk-bujuk tak ada tanggapan,\nAkhirnya pasrah panggil Pak Amin."),
+    ("mager bangun alarm tidur", "Alarm bunyi kutekan lagi,\nKasur empuk bagai awan.\nLima menit jadi sejam sendiri,\nBangun-bangun sudah kesiangan."),
+    ("sela kenalan asisten", "Namaku Sela, asisten maya,\nTinggal di dalam layar kaca.\nMau tanya SLA? Silakan saja,\nKujawab cepat penuh data."),
+    ("nasihat ilmu belajar", "Pergi ke pasar membeli tebu,\nDimakan manis sambil duduk.\nJangan malas menuntut ilmu,\nSupaya hidup tidak terpuruk."),
+    ("semangat nasihat sabar", "Padi menguning di tengah sawah,\nBurung pipit terbang berkawan.\nKerja keras jangan menyerah,\nHasil manis butuh kesabaran."),
 ]
+PANTUN_TOPIC_HINT = "kopi, lembur, gajian, mantan, SLA, revisi, hujan, kucing, rapat, atau wifi lemot"
+PANTUN = [p for _, p in PANTUN_DB]
 RIDDLES = [
     ("Apa yang makin dicuci makin kotor?", ["air"], "Air. Makin banyak dipakai mencuci, makin kotor dia."),
     ("Apa yang punya leher tapi tidak punya kepala?", ["botol"], "Botol."),
@@ -484,6 +544,15 @@ def _persona(q: str, raw: str, now: datetime, state: dict, kind_hint: str = ""):
         state["pending"] = "name"
         return R("Wah, kita belum berkenalan secara resmi. Siapa nama Anda?", "neutral")
 
+    # --- hiburan utama (diprioritaskan agar kata seperti 'lembur' tidak dikira curhat) ---
+    if _has(q, r"^(lagi|satu lagi|lagi dong|lagi ya|lagi lagi|yang lain|yang lain dong|coba lagi|next|lanjut|tambah lagi|mau lagi|boleh lagi)$") and state.get("last_fun"):
+        q = state["last_fun"] + " " + q
+    if _has(q, r"pantun"):
+        state["last_fun"] = "pantun"
+        return R(_pantun_for(q, state), "happy", "handup")
+    if _has(q, r"lelucon|lawak|jokes?|humor|ngelawak|guyon|candaan|bercanda|hibur|bikin ketawa|bikin senyum|receh|\bjoke\b"):
+        state["last_fun"] = "joke"
+        return R(_draw(state, "joke", JOKES), "happy")
     # --- sapaan, kabar, makan ---
     if _has(q, r"^(selamat (pagi|siang|sore|malam)|halo|hai|hei|hey|permisi|assalamu ?alaikum|assalamualaikum|met pagi|met siang|met sore|met malam|pagi|siang|sore|malam|p|woi|oi|ping|tes|test)( sela| sel| kamu)?$"):
         return R(_greet(q, now, state), "happy", "handup")
@@ -519,6 +588,11 @@ def _persona(q: str, raw: str, now: datetime, state: dict, kind_hint: str = ""):
     if _has(q, r"senang banget|lagi senang|bahagia|happy|asyik|yeay|yey|hore|horee|alhamdulillah|akhirnya selesai"):
         return R(_pick(state, "happy_user", ["Wah, ikut senang mendengarnya! Rayakan dulu sebentar, Anda pantas mendapatkannya.",
                                               "Mantap! Kabar baik memang pas buat menyemangati hari. Ada apa nih?"]), "happy", "thumbup")
+
+    if _has(q, r"^(wk|wkwk\w*|ha(ha)+\w*|he(he)+\w*|hi(hi)+|lol|lucu banget|ngakak|kocak)$") or _has(q, r"^(wk|ha|he)[wkha]{3,}$"):
+        return R(_pick(state, "laugh", ["Hehe, senang kalau Anda terhibur! Mau satu lagi?", "Wkwk, syukurlah lucu. Saya masih punya simpanan, lho.", "Hihi, ketawanya menular. Lanjut, mau apa lagi?"]), "happy")
+    if _has(q, r"^(oke|ok|okay|siap|sip|baik|baiklah|ya|iya|yap|yoi|oh gitu|oh begitu|ooh|oh|hmm|hm|mantap)$"):
+        return R(_pick(state, "ack", ["Siap! Ada lagi yang mau dibahas?", "Oke. Kalau ada yang ingin ditanyakan, saya di sini.", "Baik. Saya standby ya.", "Sip! Lanjut kapan saja."]), "happy")
 
     # --- terima kasih, maaf, pujian ---
     if _has(q, r"terima kasih|makasih"):
@@ -565,17 +639,15 @@ def _persona(q: str, raw: str, now: datetime, state: dict, kind_hint: str = ""):
         return R("Betah dong! Setiap hari ketemu angka-angka menarik dan orang-orang yang peduli pada ketepatan waktu.", "happy")
 
     # --- hiburan ---
-    if _has(q, r"lelucon|lawak|jokes?|humor|ngelawak|guyon|candaan|bercanda|hibur|bikin ketawa|bikin senyum|receh") and not _has(q, r"pantun|tebak"):
-        return R(_pick(state, "joke", JOKES), "happy")
-    if _has(q, r"pantun"):
-        return R(_pick(state, "pantun", PANTUN), "happy", "handup")
     if _has(q, r"tebak.?tebakan|teka.?teki|riddle|tebak aku|main tebak"):
-        r = random.choice(RIDDLES)
+        r = _draw(state, "riddle", RIDDLES)
+        state["last_fun"] = "tebak-tebakan"
         state["pending"] = "riddle"
         state["riddle"] = r
         return R(f"Oke, coba jawab ya: {r[0]} Kalau menyerah, ketik \"menyerah\".", "happy", "index")
     if _has(q, r"fakta unik|fakta menarik|tahukah kamu|info menarik|trivia|pengetahuan unik|kasih fakta"):
-        return R(_pick(state, "fact", FACTS), "happy", "index")
+        state["last_fun"] = "fakta unik"
+        return R(_draw(state, "fact", FACTS), "happy", "index")
     if _has(q, r"motivasi|semangat(in)?|kata.kata mutiara|quote|bijak|penyemangat|kasih semangat|butuh semangat"):
         return R(_pick(state, "quote", QUOTES), "happy", "thumbup")
     if _has(q, r"cerita(kan)?( sesuatu| dong)?$|dongeng|cerita lucu|ceritakan sesuatu|ceritain sesuatu|ngobrol yuk|ngobrol dong|temani aku|temenin aku|lagi gabut|gabut|ngapain ya|bosen"):
@@ -1305,7 +1377,7 @@ def _unknown(state: dict, q: str, raw: str) -> dict:
     return {"text": txt, "mood": "neutral", "gesture": "shrug"}
 
 
-def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = "", engine_kind: str = "data") -> dict:
+def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = "", engine_kind: str = "data", quick: bool = False):
     """
     Proses satu pertanyaan sepenuhnya secara lokal.
     Mengembalikan dict(text, mood, gesture, source). Tidak pernah melempar error.
@@ -1352,6 +1424,9 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
         # 3b. permintaan visual (grafik/tabel/poster/briefing): panel dibuat mesin SELA, teksnya dipakai apa adanya
         if result is None and engine_answer and str(request.get("advisor_mode") or "overview") != "overview":
             result = {"text": engine_answer, "mood": "neutral", "gesture": "index", "source": "engine"}
+
+        if quick and result is None:
+            return None  # butuh data/indeks: biarkan jalur lengkap yang menjawab
 
         # 4. analisis data berbasis seluruh Excel
         if result is None and idx is not None:
