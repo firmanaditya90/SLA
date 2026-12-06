@@ -920,7 +920,12 @@ def _call_gemini(cfg, model, system, messages):
         "contents": contents,
         "generationConfig": {"temperature": cfg["temperature"], "maxOutputTokens": cfg["max_output_tokens"]},
     }
+    if "flash" in model:  # matikan "berpikir panjang" agar balasan lebih cepat
+        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
     resp = requests.post(url, params={"key": cfg["api_key"]}, json=body, timeout=cfg["timeout"])
+    if resp.status_code == 400 and body["generationConfig"].pop("thinkingConfig", None):
+        # model tidak mendukung pengaturan itu: ulangi tanpa pengaturan
+        resp = requests.post(url, params={"key": cfg["api_key"]}, json=body, timeout=cfg["timeout"])
     _raise_for(resp, "Gemini")
     data = resp.json()
     parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])

@@ -13088,9 +13088,40 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         history: selaAIHistory.slice(-12)
       };
       let askInfo = {}; try{ askInfo = bridge.info() || {}; }catch(e){}
+      // Jawab instan: bila server belum membalas dalam batas waktu, pakai hasil hitung yang sudah ada.
+      // Jawaban server yang menyusul ditambahkan di bawahnya (tidak dibacakan ulang).
+      const budget = (kind === 'data' || kind === 'report') ? 1800 : (kind === 'smalltalk' ? 2500 : 0);
+      let early = false;
+      let earlyTimer = budget ? setTimeout(() => {
+        earlyTimer = null;
+        if(ticket !== selaAITicket) return;
+        early = true;
+        selaTyping(false);
+        selaAIRemember(q, ans);
+        addMsg('bot', ans);
+        // Panel yang sudah ditutup pengguna tidak dibuka lagi: cukup perbarui teksnya.
+        cineLastAnswer = ans;
+        if(advisorMode === 'overview') cineTextBody.textContent = ans;
+        setBubble(ans);
+        speak(ans);
+        statusLine.textContent = 'Status: jawaban cepat tampil, penjelasan tambahan menyusul...';
+      }, budget) : null;
       selaAIAsk(bridge, request, askInfo.mode === 'local' ? 20000 : 65000).then(r => {
+        if(earlyTimer){ clearTimeout(earlyTimer); earlyTimer = null; }
         if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
         selaTyping(false);
+        if(early){
+          const extra = (r && r.ok && r.text && r.source !== 'engine') ? String(r.text) : '';
+          if(extra && extra !== ans){
+            const full = ans + SELA_NL + SELA_NL + 'Penjelasan tambahan:' + SELA_NL + extra;
+            if(selaAIHistory.length) selaAIHistory[selaAIHistory.length - 1].text = extra.slice(0, 1800);
+            addMsg('bot', extra);
+            cineLastAnswer = full;
+            if(advisorMode === 'overview') cineTextBody.textContent = full;
+          }
+          statusLine.textContent = 'Status: jawaban SELA sudah selesai.';
+          return;
+        }
         const ok = Boolean(r && r.ok && r.text);
         const spoken = ok ? String(r.text) : ans;
         let display = spoken;
