@@ -10952,7 +10952,28 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       n:['nn',.5,.08], l:['nn',.55,.1], r:['RR',.6,.1], y:['I',.5,.1], w:['U',.65,.1]
     };
     const SELA_VOWELS = 'aeiou';
-    function selaVisemePlan(text, rate){
+    // Kecepatan bicara tiap suara diukur dari ucapan nyata (waktu mulai sampai selesai) lalu diingat,
+    // sehingga gerak bibir makin sesuai walau suara browser tidak mengirim penanda kata.
+    let selaLipScale = 1;
+    let selaLipScales = {};
+    try{ selaLipScales = JSON.parse(window.localStorage.getItem('sela_lipscale_v1') || '{}') || {}; }catch(e){ selaLipScales = {}; }
+    function selaLipSelectVoice(voice){
+      const key = voice && voice.name ? voice.name : 'default';
+      selaLipScale = Math.max(.55, Math.min(1.8, Number(selaLipScales[key]) || 1));
+    }
+    function selaLipCalibrate(voice, chunkText, rate, actualMs){
+      try{
+        const planned = selaVisemePlan(chunkText, rate, true);
+        const plannedMs = planned.length ? planned[planned.length - 1].t1 : 0;
+        if(chunkText.length < 25 || plannedMs < 600 || actualMs < 400) return;
+        const key = voice && voice.name ? voice.name : 'default';
+        const old = Number(selaLipScales[key]) || 1;
+        const ratio = Math.max(.55, Math.min(1.8, actualMs / plannedMs));
+        selaLipScales[key] = Math.max(.55, Math.min(1.8, old * .6 + ratio * .4));
+        window.localStorage.setItem('sela_lipscale_v1', JSON.stringify(selaLipScales));
+      }catch(e){}
+    }
+    function selaVisemePlan(text, rate, raw){
       // Returns [{v, w, jaw, t0, t1}] in ms from now. rate ~ speechSynthesis rate (1 = normal).
       const spd = Math.max(.6, Math.min(1.6, Number(rate) || 1));
       const src = String(text || '').toLowerCase();
@@ -10985,6 +11006,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         if(ch === ' '){ out.push({v:'sil', w:0, jaw:0, t0:t, t1:t + 28 / spd}); t += 28 / spd; i++; continue; }
         i++;
       }
+      if(!raw && selaLipScale !== 1){ for(const o of out){ o.t0 *= selaLipScale; o.t1 *= selaLipScale; } }
       return out;
     }
     function selaVisemeTargets(plan, elapsed){
@@ -11405,9 +11427,12 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         utt.pitch=Math.max(.7,Math.min(1.5,utt.pitch+(Math.random()-.5)*.06));
         let started=false;
         let settled=false;
+        let startedAt=0, paused=false;
         utt.onstart=()=>{
           if(sequence!==speakingGeneration||completed)return;
           started=true;
+          startedAt=performance.now();
+          selaLipSelectVoice(voice);
           if(!mouthSpeaking)setAvatarState('speaking');
           mouthText=chunkText;
           try{sela3DStartChunk(chunkText,utt.rate);}catch(_e){}
@@ -11429,6 +11454,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           cineSubtitleBoundary(at,len);
         };
         utt.onpause=()=>{
+          paused=true;
           if(sequence!==speakingGeneration)return;
           mouthTargetShape=0;
           if(faceStatus)faceStatus.textContent='● JEDA';
@@ -11440,6 +11466,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         utt.onend=()=>{
           if(sequence!==speakingGeneration||completed||settled)return;
           settled=true;
+          if(started && !paused && startedAt) selaLipCalibrate(voice, chunkText, utt.rate, performance.now()-startedAt);
           spokenChunks++;
           cineSubtitleCompleteSegment();
           if(index===chunks.length-1){finish(false);return;}
