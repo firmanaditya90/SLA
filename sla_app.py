@@ -11279,6 +11279,9 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
 
     // Voices
     let availableVoices = [];
+    let selaBoundaryHits = 0;
+    let selaVoiceBoundary = {};
+    try{ selaVoiceBoundary = JSON.parse(window.localStorage.getItem('sela_voice_boundary_v1') || '{}') || {}; }catch(e){ selaVoiceBoundary = {}; }
     function loadVoices(){
       if(!('speechSynthesis' in window)) return;
       availableVoices = window.speechSynthesis.getVoices() || [];
@@ -11286,7 +11289,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       const femaleHints = (preferred.length ? preferred : availableVoices).filter(v => /female|zira|siti|gadis|woman|indonesia/i.test(v.name.toLowerCase()) || /id/i.test(v.lang.toLowerCase()));
       const list = (femaleHints.length ? femaleHints : (preferred.length ? preferred : availableVoices)).slice();
       // Suara Indonesia paling natural ditaruh paling atas (dipilih otomatis).
-      const naturalScore = v => (/^id/i.test(v.lang) ? 100 : 0) + (/natural|neural|online/i.test(v.name) ? 20 : 0)
+      const naturalScore = v => (selaVoiceBoundary[v.name] === true ? 40 : selaVoiceBoundary[v.name] === false ? -40 : 0) + (/^id/i.test(v.lang) ? 100 : 0) + (/natural|neural|online/i.test(v.name) ? 20 : 0)
         + (/gadis/i.test(v.name) ? 10 : 0) + (/google/i.test(v.name) ? 5 : 0) - (/ardi|andika/i.test(v.name) ? 15 : 0);
       list.sort((a, b) => naturalScore(b) - naturalScore(a));
       voiceSelect.innerHTML = '';
@@ -11402,6 +11405,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       if(!chunks.length){setAvatarState('');return;}
       const voice=pickVoice();
       selaSpeaking = true;
+      selaBoundaryHits = 0;
       let completed=false;
       let spokenChunks=0;
       // Suara online (mis. Google) butuh beberapa detik mengunduh sebelum berbunyi. Selama itu SELA
@@ -11421,7 +11425,18 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         statusLine.textContent=hasError ?
           'Status: suara tidak dapat dilanjutkan. Jawaban lengkap tetap tersedia pada popup.' :
           'Status: SELA siap membantu pertanyaan berikutnya.';
-        if(!hasError) setTimeout(selaListenAgain, 500);
+        if(!hasError){
+          const vName = voice && voice.name ? voice.name : 'bawaan';
+          const synced = selaBoundaryHits > 0;
+          if(chunks.join('').length > 40){
+            selaVoiceBoundary[vName] = synced;
+            try{ window.localStorage.setItem('sela_voice_boundary_v1', JSON.stringify(selaVoiceBoundary)); }catch(e){}
+            statusLine.textContent += synced
+              ? ' (bibir mengikuti kata: aktif, suara ' + vName + ')'
+              : ' (suara ' + vName + ' tidak mengirim penanda kata, bibir memakai perkiraan; coba Edge dengan suara Natural)';
+          }
+          setTimeout(selaListenAgain, 500);
+        }
       };
       const playChunk=(index)=>{
         if(sequence!==speakingGeneration||completed)return;
@@ -11460,6 +11475,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           // charIndex/charLength are local to this utterance; no offsets from
           // earlier utterances are allowed to leak into the active subtitle.
           if(event.name && event.name!=='word')return;
+          selaBoundaryHits++;
           const at=Math.max(0,Math.min(chunkText.length,Number(event.charIndex)||0));
           const len=Number.isFinite(Number(event.charLength))?Number(event.charLength):0;
           const raw=chunkText.slice(at);
