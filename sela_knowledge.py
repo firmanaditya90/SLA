@@ -168,6 +168,40 @@ CHAT = [
 ]
 
 
+# Obrolan seperti dengan teman. SELA tidak mengaku pernah makan/menonton, dan tidak mengarang berita.
+TALK = [
+    (r"^(kalau |kalo )?(bagaimana|gimana) (dengan )?(kamu|anda|sela)$|^(kalau |kalo )?(kamu|anda|sela) (sendiri )?(bagaimana|gimana)$|^(kalau |kalo )?kamu sendiri$",
+     ["Aku baik, terima kasih sudah tanya! Siap nemenin ngobrol atau bantu cek data. Kamu sendiri gimana hari ini?",
+      "Alhamdulillah lancar, tidak ada angka yang bikin pusing sejauh ini. Kalau kamu, harinya gimana?"]),
+    (r"(makanan|kuliner|masakan|menu).*(enak|favorit|rekomendasi|suka)|enaknya makan apa|rekomendasi makan",
+     ["Aku belum bisa mencicipi sih, tapi yang sering dipuji itu rendang, soto, sate, dan nasi goreng. Kamu lagi pengin yang berkuah atau yang pedas?",
+      "Kalau bingung, soto hangat jarang mengecewakan. Pempek atau gado-gado juga asyik. Favoritmu apa?"]),
+    (r"(minuman|ngopi|minum).*(enak|favorit|rekomendasi|apa)|rekomendasi minuman",
+     ["Kalau butuh melek, kopi susu. Kalau mau santai, teh hangat. Jangan lupa air putihnya juga ya."]),
+    (r"(film|series|drama).*(suka|favorit|rekomendasi|bagus|apa)|(suka|rekomendasi) (nonton|film)",
+     ["Aku tidak bisa menonton, tapi suka dengar ceritanya. Kamu lebih suka komedi, drama, atau yang menegangkan?"]),
+    (r"(liburan|wisata|jalan jalan).*(mana|enak|rekomendasi|bagus)|(enaknya|rekomendasi) (liburan|wisata)",
+     ["Banyak pilihan seru: Labuan Bajo untuk laut, Yogyakarta untuk budaya, Danau Toba untuk suasana tenang. Kamu tim pantai atau gunung?"]),
+    (r"(akhir pekan|weekend|hari libur).*(ngapain|apa|enaknya)",
+     ["Bisa jalan pagi, masak bareng keluarga, atau rebahan tanpa rasa bersalah. Kamu lagi butuh yang seru atau yang santai?"]),
+    (r"(olahraga).*(suka|favorit|apa|rekomendasi|enak)",
+     ["Olahragaku paling cuma lompat dari baris ke baris data, hehe. Buat kamu, jalan kaki 30 menit sudah bagus untuk memulai."]),
+    (r"(kondisi|situasi|keadaan) (di )?(indonesia|negara|ekonomi)",
+     ["Untuk kondisi terkini aku tidak bisa tahu, karena aku tidak membaca berita dari internet. Aku tidak mau menebak. Cek media resmi ya. "
+      "Kalau kondisi proses pembayaran kita, aku bisa: coba bilang \"analisis kondisi sekarang\"."]),
+]
+
+
+def talk_reply(q: str, pick=lambda options: options[0]):
+    q = q.strip(" ?.!")
+    if len(q.split()) > 12 or re.search(r"\b(sla|vendor|cabang|transaksi|dokumen|tagihan|kpi)\b", q):
+        return None
+    for pattern, options in TALK:
+        if re.search(pattern, q):
+            return pick(options)
+    return None
+
+
 def general_reply(q: str):
     if not re.search(r"\b(apa|siapa|kapan|di mana|dimana|jelaskan|jelasin|sebutkan|ceritakan)\b", q):
         return None

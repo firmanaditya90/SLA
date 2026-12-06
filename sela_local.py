@@ -35,6 +35,14 @@ try:
     import sela_insight as si
 except Exception:  # pragma: no cover
     si = None
+try:
+    import sela_think as st_think
+except Exception:  # pragma: no cover
+    st_think = None
+try:
+    import sela_weather as sw
+except Exception:  # pragma: no cover
+    sw = None
 
 WIB = timezone(timedelta(hours=7))
 STAGES = ("FUNGSIONAL", "VENDOR", "KEUANGAN", "PERBENDAHARAAN", "TOTAL WAKTU")
@@ -1386,6 +1394,18 @@ def _unknown(state: dict, q: str, raw: str) -> dict:
 
 
 def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = "", engine_kind: str = "data", quick: bool = False):
+    """Pintu masuk: pahami salah ketik dan pertanyaan majemuk, lalu jawab."""
+    args = (request, state, idx, payload, kpi)
+    options = {"engine_answer": engine_answer, "engine_kind": engine_kind, "quick": quick}
+    if st_think is not None:
+        try:
+            return st_think.think(_respond_one, *args, **options)
+        except Exception:  # pragma: no cover - kembali ke cara lama
+            pass
+    return _respond_one(*args, **options)
+
+
+def _respond_one(request: dict, state: dict, idx, payload, kpi, engine_answer: str = "", engine_kind: str = "data", quick: bool = False):
     """
     Proses satu pertanyaan sepenuhnya secara lokal.
     Mengembalikan dict(text, mood, gesture, source). Tidak pernah melempar error.
@@ -1422,6 +1442,10 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
                     if changed is not None:
                         result["memory"] = changed
 
+        # 1c. prakiraan cuaca dari data terbuka BMKG
+        if result is None and sw is not None and sw.wants_weather(q):
+            result = {"text": sw.weather_reply(q), "mood": "neutral", "gesture": "", "source": "weather"}
+
         # 2. persona & obrolan
         if result is None:
             persona = _persona(q, raw, now, state)
@@ -1450,7 +1474,8 @@ def respond(request: dict, state: dict, idx, payload, kpi, engine_answer: str = 
             if know:
                 result = {"text": know, "mood": "neutral", "gesture": "index", "source": "knowledge"}
             else:
-                chat = sk.chat_reply(q, lambda options: _pick(state, "chat", options))
+                chooser = lambda options: _pick(state, "chat", options)
+                chat = sk.talk_reply(q, chooser) or sk.chat_reply(q, chooser)
                 if chat:
                     result = {"text": _casualize(chat, state), "mood": "happy", "gesture": "", "source": "persona"}
 

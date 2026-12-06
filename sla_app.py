@@ -13116,7 +13116,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       try{ request.memory = JSON.parse(window.localStorage.getItem('sela_notes_v1') || '[]'); }catch(e){}
       // Perintah ingatan dan pertanyaan istilah hanya bisa dijawab server: jangan dijawab dulu oleh mesin data.
       // Hanya perintah ingatan dan pertanyaan istilah; analisis tetap dijawab cepat lalu dilengkapi server.
-      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|definisi|pengertian|kepanjangan|singkatan)([ ,:?]|$)/i.test(q);
+      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|definisi|pengertian|kepanjangan|singkatan|cuaca|prakiraan|hujan|suhu|makan|makanan|minuman|film|liburan|wisata|olahraga|weekend|akhir pekan|kondisi indonesia|berita)([ ,:?]|$)/i.test(q);
       const budget = serverOnly ? 0 : (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
       let early = false;
       // Pertanyaan yang tidak dikenali tetap menunggu server, tetapi SELA langsung memberi tanda sudah mendengar.
@@ -13329,6 +13329,14 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       const next=!cineShortcutPanel.classList.contains('is-expanded');
       cineShortcutPanel.classList.toggle('is-expanded',next);
       cineVoiceControls.classList.toggle('is-expanded',next);
+      // Kotak tombol pintas digeser ke atas panel suara agar pilihan suara tidak tertutup.
+      cineShortcutPanel.style.removeProperty('bottom');
+      cineShortcutPanel.style.removeProperty('max-height');
+      if(next){
+        const above = window.innerHeight - cineVoiceControls.getBoundingClientRect().top + 8;
+        cineShortcutPanel.style.setProperty('bottom', above + 'px', 'important');
+        cineShortcutPanel.style.setProperty('max-height', Math.max(90, Math.min(250, window.innerHeight - above - 8)) + 'px', 'important');
+      }
       cineMoreBtn.setAttribute('aria-expanded',String(next));
       cineMoreBtn.textContent=next?'×':'⋯';
     });
