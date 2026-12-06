@@ -11323,7 +11323,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         .replace(/ trx([ .,)])/gi, ' transaksi$1');
     }
     // Mode Ngobrol: mikrofon menyala lagi setelah SELA selesai bicara.
-    let selaChatMode = false, selaAwaiting = false, selaSilent = 0, selaChatBtn = null;
+    let selaChatMode = false, selaAwaiting = false, selaSilent = 0, selaChatBtn = null, selaSpeaking = false, selaMicFails = 0;
     // opts.transient: mati karena kendala sementara (izin mikrofon), pilihan tersimpan tidak diubah.
     // opts.noStart: tandai aktif tanpa menyalakan mikrofon sekarang.
     function selaSetChatMode(on, opts){
@@ -11337,13 +11337,19 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       else if(recognizer && recognizing){ try{ recognizer.abort(); }catch(e){} }
     }
     function selaListenAgain(){
-      if(!selaChatMode || selaAwaiting || recognizing || document.hidden) return;
-      if('speechSynthesis' in window && window.speechSynthesis.speaking) return;
+      if(!selaChatMode || selaAwaiting || selaSpeaking || recognizing || document.hidden) return;
       if(!recognizer) setupRecognizer();
       if(!recognizer){ selaSetChatMode(false, {transient:true}); return; }
-      try{ recognizer.start(); }catch(e){}
+      try{ recognizer.start(); selaMicFails = 0; }
+      catch(e){
+        // Sering terjadi bila mikrofon belum selesai berhenti: dicoba lagi otomatis oleh pengawas di bawah.
+        if(++selaMicFails === 3) statusLine.textContent = 'Status: mikrofon belum bisa menyala. Klik sekali di jendela SELA atau cek izin microphone.';
+      }
     }
+    // Pengawas: bila Mode Langsung bicara aktif dan SELA sedang diam, mikrofon dinyalakan lagi.
+    setInterval(function(){ try{ selaListenAgain(); }catch(e){} }, 1500);
     function speak(text){
+      selaSpeaking = false;
       // mikrofon dimatikan selama SELA bicara agar tidak mendengar suaranya sendiri
       if(recognizer && recognizing){ try{ recognizer.abort(); }catch(e){} }
       text = selaSpokenText(text);
@@ -11361,6 +11367,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       const chunks=selaSpeechChunks(text);
       if(!chunks.length){setAvatarState('');return;}
       const voice=pickVoice();
+      selaSpeaking = true;
       let completed=false;
       let spokenChunks=0;
       setAvatarState('speaking');
@@ -11368,6 +11375,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       const finish=(hasError)=>{
         if(sequence!==speakingGeneration||completed)return;
         completed=true;
+        selaSpeaking = false;
         if(selaVoiceNextTimer!==null){clearTimeout(selaVoiceNextTimer);selaVoiceNextTimer=null;}
         try{window.speechSynthesis.cancel();}catch(_cancelErr){}
         stopSmoothMouth(true);
@@ -13325,6 +13333,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       setBubble(txt); speak(txt);
     });
     stopVoiceBtn.addEventListener('click', () => {
+      selaSpeaking = false;
       selaSetChatMode(false);
       speakingGeneration++;
       if(selaVoiceNextTimer!==null){clearTimeout(selaVoiceNextTimer);selaVoiceNextTimer=null;}
