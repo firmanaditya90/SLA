@@ -11324,17 +11324,23 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     }
     // Mode Ngobrol: mikrofon menyala lagi setelah SELA selesai bicara.
     let selaChatMode = false, selaAwaiting = false, selaSilent = 0, selaChatBtn = null;
-    function selaSetChatMode(on){
+    // opts.transient: mati karena kendala sementara (izin mikrofon), pilihan tersimpan tidak diubah.
+    // opts.noStart: tandai aktif tanpa menyalakan mikrofon sekarang.
+    function selaSetChatMode(on, opts){
+      opts = opts || {};
       selaChatMode = on; selaSilent = 0;
-      if(selaChatBtn) selaChatBtn.textContent = on ? 'Mode Ngobrol: AKTIF (klik untuk berhenti)' : 'Mode Ngobrol: mati';
-      if(on) selaListenAgain();
+      if(!opts.transient){ try{ window.localStorage.setItem('sela_chatmode_v1', on ? '1' : '0'); }catch(e){} }
+      if(selaChatBtn) selaChatBtn.textContent = on ? 'Cara bicara: Langsung bicara (klik untuk ganti)' : 'Cara bicara: Klik tombol Bicara dulu (klik untuk ganti)';
+      statusLine.textContent = on ? 'Status: Langsung bicara aktif. Mikrofon menyala sendiri; ucapkan "stop ngobrol" untuk berhenti.'
+                                  : 'Status: Klik tombol Bicara dulu, lalu bicara.';
+      if(on){ if(!opts.noStart) selaListenAgain(); }
       else if(recognizer && recognizing){ try{ recognizer.abort(); }catch(e){} }
     }
     function selaListenAgain(){
       if(!selaChatMode || selaAwaiting || recognizing || document.hidden) return;
       if('speechSynthesis' in window && window.speechSynthesis.speaking) return;
       if(!recognizer) setupRecognizer();
-      if(!recognizer){ selaSetChatMode(false); return; }
+      if(!recognizer){ selaSetChatMode(false, {transient:true}); return; }
       try{ recognizer.start(); }catch(e){}
     }
     function speak(text){
@@ -13289,7 +13295,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       recognizer.maxAlternatives = 1;
       recognizer.onstart = () => {recognizing = true; setAvatarState('listening'); micBtn.textContent='\u23f9\ufe0f Stop'; statusLine.textContent='Status: SELA sedang mendengarkan...'; setBubble('Saya sedang mendengarkan. Silakan bicara dengan jelas ya.'); };
       recognizer.onerror = (e) => {recognizing = false; if(e.error === 'aborted'){ micBtn.textContent='🎙️ Bicara'; return; }
-        if(selaChatMode){ if(e.error !== 'no-speech' || ++selaSilent >= 3) selaSetChatMode(false); else return; } micBtn.textContent='🎙️ Bicara'; setAvatarState(''); statusLine.textContent = 'Status: mic belum masuk. Pastikan izin microphone di browser sudah Allow, lalu coba lagi. Detail: ' + e.error; setBubble('Saya belum menangkap suara. Coba klik Mic lagi, izinkan microphone, atau gunakan input teks.'); };
+        if(selaChatMode){ if(e.error !== 'no-speech' || ++selaSilent >= 3) selaSetChatMode(false, {transient: e.error !== 'no-speech'}); else return; } micBtn.textContent='🎙️ Bicara'; setAvatarState(''); statusLine.textContent = 'Status: mic belum masuk. Pastikan izin microphone di browser sudah Allow, lalu coba lagi. Detail: ' + e.error; setBubble('Saya belum menangkap suara. Coba klik Mic lagi, izinkan microphone, atau gunakan input teks.'); };
       recognizer.onend = () => {recognizing = false; micBtn.textContent='🎙️ Bicara'; if(!window.speechSynthesis.speaking){ setAvatarState(''); statusLine.textContent='Status: selesai mendengarkan, saya siap untuk pertanyaan berikutnya.'; } if(selaChatMode && selaSilent > 0) setTimeout(selaListenAgain, 400); };
       recognizer.onresult = (event) => { const text = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : ''; selaSilent = 0; if(/(stop|berhenti|selesai|sudah) (dulu )?(ngobrol|mendengarkan)/i.test(text)){ selaSetChatMode(false); speak('Oke, sampai ngobrol lagi ya.'); return; } handleQuestion(text); };
       return recognizer;
@@ -13362,9 +13368,20 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     selaChatBtn = document.createElement('button');
     selaChatBtn.type = 'button';
     selaChatBtn.className = 'btn dark sela-mouth-demo';
-    selaChatBtn.textContent = 'Mode Ngobrol: mati';
+    selaChatBtn.textContent = 'Cara bicara: Klik tombol Bicara dulu (klik untuk ganti)';
     selaChatBtn.addEventListener('click', () => selaSetChatMode(!selaChatMode));
     cineVoiceControls.appendChild(selaChatBtn);
+    // Pilihan terakhir diingat. Browser hanya mengizinkan mikrofon menyala otomatis setelah ada klik,
+    // jadi bila belum bisa, mikrofon dinyalakan pada klik pertama di jendela SELA.
+    try{
+      if(window.localStorage.getItem('sela_chatmode_v1') === '1'){
+        selaSetChatMode(true, {noStart:true});
+        document.addEventListener('click', function once(){
+          document.removeEventListener('click', once, true);
+          selaListenAgain();
+        }, true);
+      }
+    }catch(e){}
     cineMoreBtn.addEventListener('click',()=>{
       const next=!cineShortcutPanel.classList.contains('is-expanded');
       cineShortcutPanel.classList.toggle('is-expanded',next);
@@ -13430,8 +13447,17 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     })();
     selaFrameExpanded(false);
     selaAIStatusIntro();
+    // Sapaan saat SELA dibuka: singkat dan ramah.
+    setTimeout(function selaOpeningGreeting(){
+      try{
+        const text = 'Hai... Assalamualaikum, dengan saya SELA. Ada yang bisa saya bantu?';
+        cineOpenAnswer('overview', 'Selamat datang', text);
+        setBubble(text);
+        speak(text);  // bila browser menahan suara sebelum ada klik, teks tetap tampil
+      }catch(e){}
+    }, 1200);
     // v18 remains visually idle until a question is asked, avoiding unnecessary visual rendering.
-    addMsg('bot', 'Halo, saya SELA. Senang bisa membantu Anda. Silakan ketik atau ucapkan pertanyaan. Setelah Anda bertanya, saya akan menjawab dan menyiapkan teks, tabel, grafik, poster, atau Boardroom sesuai kebutuhan.');
+    addMsg('bot', 'Hai... Assalamualaikum, dengan saya SELA. Ada yang bisa saya bantu?');
   </script>
 </body>
 </html>
