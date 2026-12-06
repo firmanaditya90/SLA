@@ -11250,7 +11250,11 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       availableVoices = window.speechSynthesis.getVoices() || [];
       const preferred = availableVoices.filter(v => /id|indonesia/i.test(v.lang + ' ' + v.name));
       const femaleHints = (preferred.length ? preferred : availableVoices).filter(v => /female|zira|siti|gadis|woman|indonesia/i.test(v.name.toLowerCase()) || /id/i.test(v.lang.toLowerCase()));
-      const list = femaleHints.length ? femaleHints : (preferred.length ? preferred : availableVoices);
+      const list = (femaleHints.length ? femaleHints : (preferred.length ? preferred : availableVoices)).slice();
+      // Suara Indonesia paling natural ditaruh paling atas (dipilih otomatis).
+      const naturalScore = v => (/^id/i.test(v.lang) ? 100 : 0) + (/natural|neural|online/i.test(v.name) ? 20 : 0)
+        + (/gadis/i.test(v.name) ? 10 : 0) + (/google/i.test(v.name) ? 5 : 0) - (/ardi|andika/i.test(v.name) ? 15 : 0);
+      list.sort((a, b) => naturalScore(b) - naturalScore(a));
       voiceSelect.innerHTML = '';
       list.forEach((v, idx) => {
         const opt = document.createElement('option');
@@ -11341,7 +11345,9 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         const utt=new SpeechSynthesisUtterance(chunkText);
         utt.lang='id-ID';
         try{if(voice)utt.voice=voice;}catch(_voiceErr){}
-        utt.rate=.98;utt.pitch=1.12;utt.volume=1;
+        // Suara neural paling wajar pada nada asli; suara lama tetap memakai setelan sebelumnya.
+        const neural=Boolean(voice && /natural|neural/i.test(voice.name));
+        utt.rate=neural?1.02:.98;utt.pitch=neural?1:1.12;utt.volume=1;
         let started=false;
         let settled=false;
         utt.onstart=()=>{
@@ -13090,8 +13096,14 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       let askInfo = {}; try{ askInfo = bridge.info() || {}; }catch(e){}
       // Jawab instan: bila server belum membalas dalam batas waktu, pakai hasil hitung yang sudah ada.
       // Jawaban server yang menyusul ditambahkan di bawahnya (tidak dibacakan ulang).
-      const budget = (kind === 'data' || kind === 'report') ? 1800 : (kind === 'smalltalk' ? 2500 : 0);
+      const budget = (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
       let early = false;
+      // Pertanyaan yang tidak dikenali tetap menunggu server, tetapi SELA langsung memberi tanda sudah mendengar.
+      let fillerTimer = budget ? null : setTimeout(() => {
+        fillerTimer = null;
+        if(ticket !== selaAITicket) return;
+        speak('Sebentar ya, saya cek dulu.');
+      }, 800);
       let earlyTimer = budget ? setTimeout(() => {
         earlyTimer = null;
         if(ticket !== selaAITicket) return;
@@ -13108,10 +13120,12 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       }, budget) : null;
       selaAIAsk(bridge, request, askInfo.mode === 'local' ? 20000 : 65000).then(r => {
         if(earlyTimer){ clearTimeout(earlyTimer); earlyTimer = null; }
+        if(fillerTimer){ clearTimeout(fillerTimer); fillerTimer = null; }
         if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
         selaTyping(false);
         if(early){
-          const extra = (r && r.ok && r.text && r.source !== 'engine') ? String(r.text) : '';
+          // Obrolan ringan sudah terjawab: tidak perlu jawaban kedua.
+          const extra = (kind !== 'smalltalk' && r && r.ok && r.text && r.source !== 'engine') ? String(r.text) : '';
           if(extra && extra !== ans){
             const full = ans + SELA_NL + SELA_NL + 'Penjelasan tambahan:' + SELA_NL + extra;
             if(selaAIHistory.length) selaAIHistory[selaAIHistory.length - 1].text = extra.slice(0, 1800);
