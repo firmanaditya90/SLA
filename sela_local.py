@@ -593,7 +593,8 @@ def _persona(q: str, raw: str, now: datetime, state: dict, kind_hint: str = ""):
             f"Saya sih cukup dengan listrik dan sinyal. Anda sendiri sudah {part} belum? Jangan sampai maag kambuh gara-gara tumpukan SPM."]), "happy")
     if _has(q, r"sudah minum|udah minum|minum air|sudah istirahat|sudah tidur|tidur nyenyak|semalam tidur"):
         return R("Semoga cukup minum dan cukup istirahat ya. Kalau lupa, sekarang waktu yang pas untuk minum seteguk air. Saya tunggu.", "happy")
-    if _has(q, r"ngantuk|capek|cape|lelah|pusing|stres|stress|bosan|bete|lembur|jenuh|burnout|suntuk|malas"):
+    if _has(q, r"ngantuk|capek|cape|lelah|pusing|stres|stress|bosan|bete|lembur|jenuh|burnout|suntuk|malas") \
+            and not _has(q, r"\b(berapa|jumlah|rata rata|tampilkan|daftar|persen|total|grafik|tabel)\b"):
         return R(_pick(state, "tired", [
             f"Wah{nm}, kedengarannya hari ini cukup berat. Coba istirahat sebentar, minum air, regangkan badan. Setelah itu kita lanjut pelan-pelan, saya bantu.",
             "Semangat ya. Pekerjaan sebanyak apa pun lebih ringan kalau dicicil. Kalau mau, saya bantu rangkum data supaya cepat selesai.",
@@ -1475,7 +1476,7 @@ def _respond_one(request: dict, state: dict, idx, payload, kpi, engine_answer: s
                 result = {"text": know, "mood": "neutral", "gesture": "index", "source": "knowledge"}
             else:
                 chooser = lambda options: _pick(state, "chat", options)
-                chat = sk.talk_reply(q, chooser) or sk.chat_reply(q, chooser)
+                chat = sk.talk_reply(q, chooser) or sk.chat_reply(q, chooser) or sk.follow_reply(q, chooser)
                 if chat:
                     result = {"text": _casualize(chat, state), "mood": "happy", "gesture": "", "source": "persona"}
 

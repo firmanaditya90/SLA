@@ -11322,7 +11322,24 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         .replace(/ s[.]d[.] /gi, ' sampai ')
         .replace(/ trx([ .,)])/gi, ' transaksi$1');
     }
+    // Mode Ngobrol: mikrofon menyala lagi setelah SELA selesai bicara.
+    let selaChatMode = false, selaAwaiting = false, selaSilent = 0, selaChatBtn = null;
+    function selaSetChatMode(on){
+      selaChatMode = on; selaSilent = 0;
+      if(selaChatBtn) selaChatBtn.textContent = on ? 'Mode Ngobrol: AKTIF (klik untuk berhenti)' : 'Mode Ngobrol: mati';
+      if(on) selaListenAgain();
+      else if(recognizer && recognizing){ try{ recognizer.abort(); }catch(e){} }
+    }
+    function selaListenAgain(){
+      if(!selaChatMode || selaAwaiting || recognizing || document.hidden) return;
+      if('speechSynthesis' in window && window.speechSynthesis.speaking) return;
+      if(!recognizer) setupRecognizer();
+      if(!recognizer){ selaSetChatMode(false); return; }
+      try{ recognizer.start(); }catch(e){}
+    }
     function speak(text){
+      // mikrofon dimatikan selama SELA bicara agar tidak mendengar suaranya sendiri
+      if(recognizer && recognizing){ try{ recognizer.abort(); }catch(e){} }
       text = selaSpokenText(text);
       if(mouthDemoTimer){clearTimeout(mouthDemoTimer);mouthDemoTimer=null;}
       if(mouthDemoBtn)mouthDemoBtn.textContent='▶ Demo Ekspresi · 6 dtk';
@@ -11353,6 +11370,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         statusLine.textContent=hasError ?
           'Status: suara tidak dapat dilanjutkan. Jawaban lengkap tetap tersedia pada popup.' :
           'Status: SELA siap membantu pertanyaan berikutnya.';
+        if(!hasError) setTimeout(selaListenAgain, 500);
       };
       const playChunk=(index)=>{
         if(sequence!==speakingGeneration||completed)return;
@@ -11364,6 +11382,13 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         // Suara neural paling wajar pada nada asli; suara lama tetap memakai setelan sebelumnya.
         const neural=Boolean(voice && /natural|neural/i.test(voice.name));
         utt.rate=neural?1.02:.98;utt.pitch=neural?1:1.12;utt.volume=1;
+        // Intonasi wajar: tanya naik sedikit, seru lebih bersemangat, ditambah variasi halus agar tidak monoton.
+        const endMark=chunkText.slice(-1);
+        if(endMark==='?'){utt.pitch+=.09;utt.rate-=.02;}
+        else if(endMark==='!'){utt.pitch+=.05;utt.rate+=.04;}
+        else if(endMark===','||endMark===';'){utt.rate+=.02;}
+        utt.rate=Math.max(.8,Math.min(1.25,utt.rate+(Math.random()-.5)*.05));
+        utt.pitch=Math.max(.7,Math.min(1.5,utt.pitch+(Math.random()-.5)*.06));
         let started=false;
         let settled=false;
         utt.onstart=()=>{
@@ -11406,10 +11431,13 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
           if(index===chunks.length-1){finish(false);return;}
           // A brief hand-off preserves natural phrasing while keeping the
           // caption for this chunk until the NEXT utterance really begins.
+          // Jeda napas: lebih panjang di akhir kalimat, singkat di koma.
+          const lastMark=chunkText.slice(-1);
+          const breath=/[.!?]/.test(lastMark)?170:(/[,;:]/.test(lastMark)?70:35);
           selaVoiceNextTimer=setTimeout(()=>{
             selaVoiceNextTimer=null;
             playChunk(index+1);
-          },35);
+          },breath);
         };
         utt.onerror=()=>{
           if(sequence!==speakingGeneration||completed||settled)return;
@@ -13116,9 +13144,11 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       try{ request.memory = JSON.parse(window.localStorage.getItem('sela_notes_v1') || '[]'); }catch(e){}
       // Perintah ingatan dan pertanyaan istilah hanya bisa dijawab server: jangan dijawab dulu oleh mesin data.
       // Hanya perintah ingatan dan pertanyaan istilah; analisis tetap dijawab cepat lalu dilengkapi server.
-      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|definisi|pengertian|kepanjangan|singkatan|cuaca|prakiraan|hujan|suhu|makan|makanan|minuman|film|liburan|wisata|olahraga|weekend|akhir pekan|kondisi indonesia|berita)([ ,:?]|$)/i.test(q);
+      const serverOnly = /(^| )(ingat|ingatkan|catat|catatan|ingatan|lupakan|apa itu|apa arti|artinya|definisi|pengertian|kepanjangan|singkatan|cuaca|prakiraan|hujan|suhu|makan|makanan|minuman|film|liburan|wisata|olahraga|weekend|akhir pekan|kondisi indonesia|berita)([ ,:?]|$)/i.test(q)
+        || /^(iya|ya|yap|yoi|boleh|mau|oke|ok|siap|lanjut|silakan|gas|tentu|cukup|sudah)( dong| deh| aja| saja| ya| dulu| banget)?[ .!?]*$/i.test(q);
       const budget = serverOnly ? 0 : (kind === 'data' || kind === 'report') ? 800 : (kind === 'smalltalk' ? 900 : 0);
       let early = false;
+      selaAwaiting = true; // Mode Ngobrol menunggu jawaban dulu
       // Pertanyaan yang tidak dikenali tetap menunggu server, tetapi SELA langsung memberi tanda sudah mendengar.
       let fillerTimer = budget ? null : setTimeout(() => {
         fillerTimer = null;
@@ -13130,6 +13160,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         earlyTimer = null;
         if(ticket !== selaAITicket) return;
         early = true;
+        selaAwaiting = false;
         selaTyping(false);
         selaAIRemember(q, ans);
         addMsg('bot', ans);
@@ -13146,6 +13177,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
         // Disimpan sebelum cek tiket, agar catatan tidak hilang bila pengguna cepat bertanya lagi.
         if(r && Array.isArray(r.memory)){ try{ window.localStorage.setItem('sela_notes_v1', JSON.stringify(r.memory)); }catch(e){} }
         if(ticket !== selaAITicket) return; // sudah ada pertanyaan yang lebih baru
+        selaAwaiting = false;
         selaTyping(false);
         if(early){
           // Obrolan ringan sudah terjawab: tidak perlu jawaban kedua.
@@ -13256,9 +13288,10 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       recognizer.interimResults = false;
       recognizer.maxAlternatives = 1;
       recognizer.onstart = () => {recognizing = true; setAvatarState('listening'); micBtn.textContent='\u23f9\ufe0f Stop'; statusLine.textContent='Status: SELA sedang mendengarkan...'; setBubble('Saya sedang mendengarkan. Silakan bicara dengan jelas ya.'); };
-      recognizer.onerror = (e) => {recognizing = false; micBtn.textContent='🎙️ Bicara'; setAvatarState(''); statusLine.textContent = 'Status: mic belum masuk. Pastikan izin microphone di browser sudah Allow, lalu coba lagi. Detail: ' + e.error; setBubble('Saya belum menangkap suara. Coba klik Mic lagi, izinkan microphone, atau gunakan input teks.'); };
-      recognizer.onend = () => {recognizing = false; micBtn.textContent='🎙️ Bicara'; if(!window.speechSynthesis.speaking){ setAvatarState(''); statusLine.textContent='Status: selesai mendengarkan, saya siap untuk pertanyaan berikutnya.'; } };
-      recognizer.onresult = (event) => { const text = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : ''; handleQuestion(text); };
+      recognizer.onerror = (e) => {recognizing = false; if(e.error === 'aborted'){ micBtn.textContent='🎙️ Bicara'; return; }
+        if(selaChatMode){ if(e.error !== 'no-speech' || ++selaSilent >= 3) selaSetChatMode(false); else return; } micBtn.textContent='🎙️ Bicara'; setAvatarState(''); statusLine.textContent = 'Status: mic belum masuk. Pastikan izin microphone di browser sudah Allow, lalu coba lagi. Detail: ' + e.error; setBubble('Saya belum menangkap suara. Coba klik Mic lagi, izinkan microphone, atau gunakan input teks.'); };
+      recognizer.onend = () => {recognizing = false; micBtn.textContent='🎙️ Bicara'; if(!window.speechSynthesis.speaking){ setAvatarState(''); statusLine.textContent='Status: selesai mendengarkan, saya siap untuk pertanyaan berikutnya.'; } if(selaChatMode && selaSilent > 0) setTimeout(selaListenAgain, 400); };
+      recognizer.onresult = (event) => { const text = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : ''; selaSilent = 0; if(/(stop|berhenti|selesai|sudah) (dulu )?(ngobrol|mendengarkan)/i.test(text)){ selaSetChatMode(false); speak('Oke, sampai ngobrol lagi ya.'); return; } handleQuestion(text); };
       return recognizer;
     }
 
@@ -13286,6 +13319,7 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
       setBubble(txt); speak(txt);
     });
     stopVoiceBtn.addEventListener('click', () => {
+      selaSetChatMode(false);
       speakingGeneration++;
       if(selaVoiceNextTimer!==null){clearTimeout(selaVoiceNextTimer);selaVoiceNextTimer=null;}
       if('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -13325,6 +13359,12 @@ body.sela-narrow-host .sela-type-value{grid-column:2;grid-row:1}
     });
     // Keep the v17 silent expression demo reachable from the advanced options.
     if(mouthDemoBtn) cineVoiceControls.appendChild(mouthDemoBtn);
+    selaChatBtn = document.createElement('button');
+    selaChatBtn.type = 'button';
+    selaChatBtn.className = 'btn dark sela-mouth-demo';
+    selaChatBtn.textContent = 'Mode Ngobrol: mati';
+    selaChatBtn.addEventListener('click', () => selaSetChatMode(!selaChatMode));
+    cineVoiceControls.appendChild(selaChatBtn);
     cineMoreBtn.addEventListener('click',()=>{
       const next=!cineShortcutPanel.classList.contains('is-expanded');
       cineShortcutPanel.classList.toggle('is-expanded',next);

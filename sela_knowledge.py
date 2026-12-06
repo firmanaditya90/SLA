@@ -192,6 +192,49 @@ TALK = [
 ]
 
 
+TALK += [
+    (r"(hujan|mendung).*(enaknya|ngapain)|enaknya (ngapain )?(pas|saat|kalau) hujan",
+     ["Hujan-hujan paling pas yang hangat: teh atau mi kuah. Kamu tim rebahan atau tetap produktif?",
+      "Kalau aku bisa milih, seduh kopi sambil dengar suara hujan. Kamu biasanya ngapain?"]),
+    (r"(musik|lagu).*(enak|rekomendasi|apa)|rekomendasi (musik|lagu)",
+     ["Buat kerja, musik instrumental biasanya enak, tidak ganggu konsentrasi. Kamu biasa dengar genre apa?",
+      "Tergantung suasana: pop santai buat pagi, yang semangat buat kejar tenggat. Lagi butuh yang mana?"]),
+    (r"(buku|bacaan).*(bagus|rekomendasi|apa)|rekomendasi (buku|bacaan)",
+     ["Coba Atomic Habits kalau mau bangun kebiasaan, atau Laskar Pelangi kalau mau yang menghangatkan hati. Kamu suka fiksi atau nonfiksi?"]),
+    (r"(susah|tidak bisa|sulit) tidur|insomnia|begadang",
+     ["Coba jauhkan layar sebentar sebelum tidur, redupkan lampu, dan hindari kopi sore. Kalau sering terjadi, ngobrol dengan dokter ya. Lagi banyak pikiran?"]),
+    (r"(ngantuk|mengantuk) (banget|nih|sekali)|(aku|saya|lagi) ngantuk",
+     ["Wah, jam rawan nih. Berdiri sebentar, minum air, atau cuci muka. Mau aku kasih tebak-tebakan biar melek?",
+      "Ngantuk itu manusiawi kok. Gerak dikit dulu yuk, nanti lanjut lagi."]),
+    (r"(lapar|laper)",
+     ["Wah, perut sudah protes ya. Makan dulu gih, kerjaan lebih enak kalau perut tenang. Lagi pengin apa?"]),
+    (r"(hari )?senin|monday",
+     ["Senin memang butuh pemanasan. Mulai dari satu tugas kecil dulu, nanti ritmenya dapat sendiri."]),
+    (r"(hari )?jumat|friday",
+     ["Jumat! Enaknya beresin yang menggantung, biar akhir pekannya tenang. Ada rencana apa?"]),
+    (r"(deadline|tenggat|dikejar waktu|lembur)",
+     ["Semangat ya. Tulis dulu yang harus selesai hari ini, kerjakan satu-satu, sisanya jadwalkan. Mana yang paling mepet?",
+      "Dikejar tenggat memang bikin deg-degan. Fokus ke yang dampaknya paling besar dulu ya."]),
+    (r"(bos|atasan|pimpinan).*(marah|galak|menegur)|(dimarahin|ditegur) (bos|atasan)",
+     ["Pasti tidak enak ya. Tenangkan diri dulu, lalu catat poin yang diminta diperbaiki. Mau cerita kejadiannya?"]),
+    (r"(rekan|teman) (kerja|kantor).*(nyebelin|menyebalkan|susah)",
+     ["Itu memang menguji kesabaran. Biasanya lebih enak dibicarakan baik-baik, fokus ke pekerjaannya, bukan orangnya."]),
+    (r"selamat tidur|mau tidur|pamit tidur",
+     ["Selamat istirahat ya. Semoga tidurnya nyenyak, besok kita lanjut lagi."]),
+    (r"(mau|aku mau|saya mau) pulang|waktunya pulang",
+     ["Hati-hati di jalan ya. Kerja hari ini sudah cukup, sisanya besok."]),
+    (r"(ulang tahun|ultah) (aku|saya)|(aku|saya) (ulang tahun|ultah)",
+     ["Wah, selamat ulang tahun! Semoga sehat, bahagia, dan urusan kerjanya lancar. Dirayakan di mana nih?"]),
+    (r"(ngobrol|cerita) (yuk|dong)|temani (aku |saya )?(ngobrol)?|mau curhat",
+     ["Yuk! Mau ngobrol soal apa: makanan, liburan, film, atau kerjaan hari ini?",
+      "Boleh banget. Cerita saja, aku dengerin. Mulai dari mana nih?"]),
+    (r"(kamu|sela) (cantik|pintar|keren|lucu)",
+     ["Hehe, makasih, jadi semangat nih. Kamu juga baik sudah bilang begitu."]),
+    (r"(motivasi|kata kata semangat)",
+     ["Pelan tidak apa-apa, yang penting jalan. Satu pekerjaan selesai tetap kemajuan."]),
+]
+
+
 def talk_reply(q: str, pick=lambda options: options[0]):
     q = q.strip(" ?.!")
     if len(q.split()) > 12 or re.search(r"\b(sla|vendor|cabang|transaksi|dokumen|tagihan|kpi)\b", q):
@@ -199,6 +242,44 @@ def talk_reply(q: str, pick=lambda options: options[0]):
     for pattern, options in TALK:
         if re.search(pattern, q):
             return pick(options)
+    return None
+
+
+def follow_reply(q: str, pick=lambda options: options[0]):
+    """Tanggapi balasan pendek supaya obrolan tidak putus. Selalu mengajak lanjut."""
+    q = q.strip(" ?.!")
+    if len(q.split()) > 8 or re.search(r"\d|\b(sla|vendor|cabang|transaksi|dokumen|tagihan|kpi|berapa|apa|siapa|kapan)\b", q):
+        return None
+    m = re.match(r"^(?:kalau )?(?:aku|saya|gue)(?: sih)?(?: lebih)? (?:suka|pilih|sukanya|pengin|pingin|mau) (.+?)(?: sih| dong| nih| banget)?$", q)
+    if m:
+        thing = m.group(1)
+        return pick([f"Wah, {thing} ya! Pilihan yang asyik. Apa yang bikin kamu suka?",
+                     f"Seru juga, {thing}. Biasanya kamu menikmatinya kapan?"])
+    if re.match(r"^(wah |waw |wow )?(keren|mantap|asyik|seru|bagus|hebat)( banget| ya| juga| sih)?$", q):
+        return pick(["Hehe, makasih! Mau lanjut ngobrol, atau kita intip datanya?", "Senang kalau kamu suka. Ada lagi yang mau dibahas?"])
+    if re.match(r"^(lanjut|terus|lagi|lagi dong|terus gimana|lanjut dong)$", q):
+        return pick(["Siap. Mau lanjut ke mana: ngobrol santai, tebak-tebakan, atau analisis data?",
+                     "Boleh. Ceritain dulu dong, hari ini yang paling berkesan apa?"])
+    if re.match(r"^(boleh|mau|boleh dong|mau dong)$", q):
+        return pick(["Oke! Yang mana nih: pantun, tebak-tebakan, atau ringkasan kondisi data?"])
+    # balasan satu pilihan atas pertanyaan SELA sebelumnya
+    choices = {
+        "pantai": "Tim pantai ya! Angin laut dan matahari sore memang juara. Sudah ada pantai incaran?",
+        "gunung": "Tim gunung! Udara sejuk dan pemandangannya bikin tenang. Suka mendaki atau cukup menikmati?",
+        "komedi": "Komedi pas banget buat lepas penat. Lebih suka yang receh atau yang cerdas?",
+        "drama": "Drama ya, siapkan tisu hehe. Lebih suka tema keluarga atau percintaan?",
+        "horor": "Berani juga! Nontonnya sendirian atau ramai-ramai?",
+        "kopi": "Tim kopi! Hitam atau pakai susu?",
+        "teh": "Tim teh, adem. Hangat atau pakai es?",
+        "santai": "Santai juga penting. Rebahan sambil dengar musik sudah cukup mewah.",
+        "pedas": "Wah, pencinta pedas. Ayam geprek atau sambal matah boleh tuh.",
+        "berkuah": "Kalau berkuah, soto atau bakso tidak pernah salah.",
+    }
+    word = re.sub(r"^(yang |tim |lebih ke )|( dong| deh| aja| sih)$", "", q)
+    if word in choices:
+        return choices[word]
+    if re.match(r"^(enggak|nggak|gak|tidak|belum)( dulu| deh| ah| juga)?$", q):
+        return pick(["Oke, santai saja. Kalau berubah pikiran, tinggal bilang ya."])
     return None
 
 
