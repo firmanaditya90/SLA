@@ -8874,7 +8874,118 @@ def generate_pdf_report_v6(df_ord, selected_periode, periode_col, available_sla_
     buffer.close()
     return pdf_bytes
 
+# ====================== PDF HI-TECH (tambahan, laporan klasik tetap ada) ======================
+def generate_pdf_report_hitech(df_ord, selected_periode, periode_col, available_sla_cols, proses_cols,
+                               kpi_target_days=None):
+    """Laporan bergaya Hi-Tech. Perhitungan sama dengan generate_pdf_report_v6."""
+    import sla_pdf_hitech as _hi
+
+    logos = _validate_pdf_logo_assets()
+    try:
+        font_path = _resolve_pdf_asset("Anton-Regular.ttf")
+    except Exception:
+        font_path = None
+
+    df = df_ord.copy()
+    df[periode_col] = df[periode_col].astype(str)
+    categories = [str(p) for p in selected_periode]
+    df[periode_col] = pd.Categorical(df[periode_col], categories=categories, ordered=True)
+    df_filt = df[df[periode_col].notna()].sort_values(periode_col)
+
+    def _f(v):
+        try:
+            v = float(v)
+            return None if v != v else v
+        except Exception:
+            return None
+
+    total_trans = int(len(df_filt))
+    avg_keu = None
+    keu_series = [None] * len(categories)
+    if "KEUANGAN" in df_filt.columns:
+        avg_keu = _f(df_filt["KEUANGAN"].mean() / 86400.0)
+        s = df_filt.groupby(periode_col, observed=False)["KEUANGAN"].mean().reindex(categories) / 86400.0
+        keu_series = [_f(v) for v in s.values]
+
+    # proses
+    valid_proc = [c for c in (proses_cols or []) if c in df_filt.columns]
+    proc = {"names": [], "days": []}
+    dfp = None
+    if valid_proc:
+        dfp = (df_filt[valid_proc].mean() / 86400.0).round(2)
+        proc = {"names": [str(i) for i in dfp.index], "days": [_f(v) for v in dfp.values]}
+
+    # jenis transaksi
+    jenis = []
+    dfj = None
+    jns_col = next((c for c in ["JENIS_TRANSAKSI", "JENIS TRANSAKSI", "Jenis Transaksi", "Jenis_Transaksi",
+                                "jenis_transaksi"] if c in df_filt.columns), None)
+    main_sla = "KEUANGAN" if "KEUANGAN" in df_filt.columns else (available_sla_cols[0] if available_sla_cols else None)
+    if jns_col and main_sla:
+        dfj = df_filt.groupby(jns_col, observed=False)[main_sla].agg(["count", "mean"]).reset_index()
+        dfj = dfj[dfj["count"] > 0]
+        dfj["hari"] = (dfj["mean"] / 86400.0).round(2)
+        dfj = dfj.sort_values("hari", ascending=False)
+        jenis = [(str(r[jns_col]), int(r["count"]), _f(r["hari"])) for _, r in dfj.iterrows()]
+
+    # tren
+    valid_sla = [c for c in (available_sla_cols or []) if c in df_filt.columns]
+    trend = {"periods": categories, "series": {}}
+    trend_days = None
+    if valid_sla:
+        trend_days = (df_filt.groupby(periode_col, observed=False)[valid_sla].mean().reindex(categories) / 86400.0).round(2)
+        trend["series"] = {str(c): [_f(v) for v in trend_days[c].values] for c in valid_sla}
+
+    # jumlah transaksi
+    trans = df_filt.groupby(periode_col, observed=False).size().reindex(categories).reset_index(name="Jumlah")
+    trans = trans.rename(columns={periode_col: "Periode"})
+    trans["Jumlah"] = trans["Jumlah"].fillna(0)
+    trx_counts = [int(v) for v in trans["Jumlah"].values]
+
+    narr = {
+        "overview": _narasi_overview(avg_keu, kpi_target_days),
+        "proses": _narasi_top_bottom(dfp) if dfp is not None else "Data proses tidak tersedia.",
+        "jenis": _narasi_top_bottom(pd.Series(dfj["hari"].values, index=dfj[jns_col].values)) if dfj is not None and len(dfj) else "",
+        "tren": _narasi_tren(trend_days) if trend_days is not None else "Tren belum dapat dianalisis.",
+        "trx": _narasi_transaksi(trans.copy()) if len(trans) else "Tidak ada data transaksi.",
+    }
+    summary = " ".join(v for v in (narr["overview"], narr["proses"], narr["tren"], narr["trx"]) if v)
+    recs = [
+        "Pertahankan proses yang sudah efisien.",
+        "Prioritaskan perbaikan pada SLA terlama.",
+        "Analisis akar masalah pada periode outlier.",
+        "Optimalkan SDM saat puncak transaksi.",
+        "Perkuat monitoring KPI (real-time alert).",
+        "Evaluasi otomasi pada aktivitas manual.",
+    ]
+    period_label = ""
+    if selected_periode:
+        period_label = f"{str(selected_periode[0]).upper()} \u2013 {str(selected_periode[-1]).upper()}"
+
+    data = {
+        "period_label": period_label, "total_trx": total_trans, "avg_keu_days": avg_keu,
+        "kpi_days": _f(kpi_target_days), "periods": categories, "keu_series": keu_series,
+        "proc": proc, "jenis": jenis, "trend": trend, "trx_counts": trx_counts,
+        "narr": narr, "summary": summary, "recs": recs,
+    }
+    return _hi.build_report(data, logos["danantara"], logos["asdp"], font_path)
+
+
 # ====================== STREAMLIT TAB: PDF v6 ======================
+@st.cache_data(show_spinner=False, max_entries=6)
+def _pdf_hitech_cached(source_version: str, periods: tuple, kpi_value, nonce: int, _filtered_df,
+                       _period_col, _available_sla, _process_cols):
+    """Hi-Tech PDF. 'nonce' ikut kunci cache agar kutipan penutup bisa diacak ulang."""
+    return generate_pdf_report_hitech(
+        df_ord=_filtered_df,
+        selected_periode=list(periods),
+        periode_col=_period_col,
+        available_sla_cols=list(_available_sla),
+        proses_cols=list(_process_cols),
+        kpi_target_days=kpi_value,
+    )
+
+
 @st.cache_data(show_spinner=False, max_entries=6)
 def _pdf_report_cached(source_version: str, periods: tuple, kpi_value, _filtered_df,
                        _period_col, _available_sla, _process_cols):
@@ -8894,23 +9005,72 @@ if (not _SLA_LAZY_TABS) or (bool(getattr(tab_report, "open", False)) and bool(ge
         st.subheader("\U0001f4d1 Laporan SLA")
 
         try:
-            pdf_bytes = _pdf_report_cached(
+            import random as _pdf_rnd
+            _kpi_for_pdf = target_kpi_hari if 'target_kpi_hari' in globals() else None
+            if "pdf_quote_nonce" not in st.session_state:
+                st.session_state["pdf_quote_nonce"] = _pdf_rnd.SystemRandom().randrange(1, 10**9)
+
+            def _renew_pdf_quote():
+                st.session_state["pdf_quote_nonce"] = _pdf_rnd.SystemRandom().randrange(1, 10**9)
+
+            pdf_bytes = None
+            try:
+                pdf_bytes = _pdf_hitech_cached(
+                    _sla_source_version,
+                    tuple(selected_periode),
+                    _kpi_for_pdf,
+                    st.session_state["pdf_quote_nonce"],
+                    df_filtered,
+                    periode_col,
+                    tuple(available_sla_cols),
+                    tuple(proses_grafik_cols),
+                )
+                st.caption("Tampilan Hi-Tech: sampul, daftar isi, grafik neon, dan kutipan penyemangat acak di halaman penutup.")
+                st.download_button(
+                    "\u2b07\ufe0f Download Laporan PDF (Hi-Tech)",
+                    data=pdf_bytes,
+                    file_name="LAPORAN_SLA_VERIFIKASI_DOKUMEN_PENAGIHAN.pdf",
+                    mime="application/pdf",
+                    on_click=_renew_pdf_quote,
+                )
+                st.button("\U0001f504 Buat ulang dengan kutipan baru", on_click=_renew_pdf_quote)
+                st.success("PDF siap diunduh \u2705")
+            except Exception as _hi_err:
+                import traceback
+                traceback.print_exc()
+                st.warning(f"Tampilan Hi-Tech belum bisa dibuat ({type(_hi_err).__name__}: {_hi_err}). "
+                           "Memakai laporan klasik.")
+                pdf_bytes = None
+
+            # Laporan klasik tetap tersedia (cadangan dan pilihan).
+            _classic_args = (
                 _sla_source_version,
                 tuple(selected_periode),
-                target_kpi_hari if 'target_kpi_hari' in globals() else None,
+                _kpi_for_pdf,
                 df_filtered,
                 periode_col,
                 tuple(available_sla_cols),
                 tuple(proses_grafik_cols),
             )
-
-            st.download_button(
-                "\u2b07\ufe0f Download Laporan PDF",
-                data=pdf_bytes,
-                file_name="LAPORAN_SLA_VERIFIKASI_DOKUMEN_PENAGIHAN.pdf",
-                mime="application/pdf"
-            )
-            st.success("PDF siap diunduh \u2705")
+            _classic_bytes = _pdf_report_cached(*_classic_args) if pdf_bytes is None else None
+            if pdf_bytes is None:
+                st.download_button(
+                    "\u2b07\ufe0f Download Laporan PDF",
+                    data=_classic_bytes,
+                    file_name="LAPORAN_SLA_VERIFIKASI_DOKUMEN_PENAGIHAN.pdf",
+                    mime="application/pdf"
+                )
+                st.success("PDF siap diunduh \u2705")
+            else:
+                with st.expander("Laporan versi klasik"):
+                    if st.checkbox("Siapkan versi klasik", key="pdf_classic_on"):
+                        st.download_button(
+                            "\u2b07\ufe0f Download Laporan PDF (klasik)",
+                            data=_pdf_report_cached(*_classic_args),
+                            file_name="LAPORAN_SLA_KLASIK.pdf",
+                            mime="application/pdf",
+                            key="dl_pdf_classic",
+                        )
         except Exception as e:
             import traceback
             st.error(f"Gagal membuat PDF: {type(e).__name__}: {e}")
