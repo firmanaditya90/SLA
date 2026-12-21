@@ -7409,7 +7409,8 @@ if (not _SLA_LAZY_TABS) or (bool(getattr(tab_report, "open", False)) and bool(ge
                         rata_proses_seconds, periode_info_text, df_filtered, periode_col, selected_periode
                     )
                     if _fer_info:
-                        st.caption(f"Captain Ferizy hari ini: jubah {_fer_info['costume']}.")
+                        st.caption(f"Captain Ferizy kali ini: gaya {_fer_info.get('style', 'stiker')}, "
+                                   f"jubah {_fer_info['costume']}.")
                 except Exception as _ph_err:
                     import traceback
                     traceback.print_exc()

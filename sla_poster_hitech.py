@@ -11,10 +11,11 @@ import io
 import math
 import os
 import random
+import re
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 W, H = 2480, 3508
 MARGIN = 80
@@ -316,10 +317,71 @@ def _draw_prop(d, kind, cx, cy, size, color, rng):
         d.ellipse((cx - size * 0.45, cy - size * 0.55, cx - size * 0.1, cy - size * 0.2), fill=(255, 255, 255, 200))
 
 
-def make_ferizy(asset_path, rng, target_h=1350):
-    """Kembalikan (sprite RGBA, info). Sprite berisi Ferizy lengkap dengan aura, garis stiker, dan hiasan."""
+STYLES = ["stiker", "neon", "hologram", "komik"]
+
+
+def ferizy_pool(assets_dir):
+    """Daftar gambar Ferizy: gambar asli + semua PNG di folder 'ferizy/' (pose tambahan)."""
+    default = os.path.join(assets_dir, "Captain Ferizy.png")
+    pool = [default] if os.path.isfile(default) else []
+    extra_dir = os.path.join(assets_dir, "ferizy")
+    try:
+        for name in sorted(os.listdir(extra_dir)):
+            if name.lower().endswith(".png"):
+                pool.append(os.path.join(extra_dir, name))
+    except OSError:
+        pass
+    return pool
+
+
+def _style_body(body, style, neon):
+    """Ubah tampilan gambar sesuai gaya. Bentuk dan pose tidak berubah."""
+    rgb = body.convert("RGB")
+    alpha = body.split()[3]
+    if style == "hologram":
+        gray = ImageOps.grayscale(rgb)
+        light = tuple(min(255, c + 70) for c in neon)
+        tint = ImageOps.colorize(gray, black=(4, 14, 40), white=light, mid=neon)
+        arr = np.array(alpha, dtype=np.float32)
+        rows = (np.arange(arr.shape[0]) % 9) < 3
+        arr = np.where(rows[:, None], arr * 0.55, arr * 0.92)
+        out = tint.convert("RGBA")
+        out.putalpha(Image.fromarray(arr.astype(np.uint8)))
+        return out
+    if style == "komik":
+        pop = ImageOps.posterize(rgb, 3)
+        pop = ImageEnhance.Color(pop).enhance(1.35)
+        pop = ImageEnhance.Contrast(pop).enhance(1.15)
+        out = pop.convert("RGBA")
+        out.putalpha(alpha)
+        return out
+    return body
+
+
+def _outline_layers(style, neon):
+    """(radius blur, warna) dari terluar ke dalam."""
+    if style == "neon":
+        return [(11, neon)]
+    if style == "hologram":
+        return [(7, neon)]
+    if style == "komik":
+        return [(20, (10, 20, 50)), (12, (255, 255, 255))]
+    return [(15, (255, 255, 255))]
+
+
+def make_ferizy(assets_dir, rng, target_h=1200, left_limit=1430):
+    """Kembalikan (sprite RGBA, info). Sprite berisi Ferizy lengkap dengan aura, garis, dan hiasan.
+    Gambar dipilih acak dari pool (gambar asli + pose tambahan di folder 'ferizy/'), lalu diberi gaya acak."""
+    pool = ferizy_pool(assets_dir)
+    if not pool:
+        raise FileNotFoundError("Captain Ferizy.png tidak ditemukan")
+    asset_path = rng.choice(pool)
+    is_default = os.path.basename(asset_path).lower() == "captain ferizy.png"
+    style = rng.choice(STYLES)
     src = Image.open(asset_path).convert("RGBA")
-    costume_name, deg = rng.choice(COSTUMES)
+    costume_name, deg = "bawaan", 0
+    if is_default:
+        costume_name, deg = rng.choice(COSTUMES)
     if deg:
         try:
             src = _recolor_cape(src, deg)
@@ -328,8 +390,12 @@ def make_ferizy(asset_path, rng, target_h=1350):
             costume_name = "biru laut"
     s = target_h / src.height
     src = src.resize((max(1, round(src.width * s)), target_h), Image.Resampling.LANCZOS)
-    angle = rng.uniform(-6.0, 6.0)
+    angle = rng.uniform(-4.0, 4.0)
     body = src.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    # pose tambahan bisa berukuran lebih lebar dari kolom poster: batasi lebarnya
+    if body.width > 1150:
+        k = 1150 / body.width
+        body = body.resize((1150, max(1, round(body.height * k))), Image.Resampling.LANCZOS)
 
     pad = 150
     cw, ch = body.width + 2 * pad, body.height + 2 * pad
@@ -338,26 +404,50 @@ def make_ferizy(asset_path, rng, target_h=1350):
 
     # aura neon dan cincin HUD di belakang
     cx, cy = cw // 2, int(ch * 0.46)
-    _glow_blob(canvas, (cx - 520, cy - 560, cx + 520, cy + 560), neon, 110, 120, "ellipse")
+    sx_poster = W - cw + pad - 10               # posisi kiri sprite di poster
+    lim = max(300, int(sx_poster + cx - left_limit))   # jari-jari maksimum agar aura tidak menutupi kartu di kiri
+    aura_w = min(520, lim)
+    _glow_blob(canvas, (cx - aura_w, cy - 560, cx + aura_w, cy + 560), neon, 110, 120, "ellipse")
     ring = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     rd = ImageDraw.Draw(ring)
     for rad, wd, a in ((560, 6, 200), (610, 3, 120), (660, 2, 70)):
+        rad = min(rad, lim)
         rd.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=neon + (a,), width=wd)
+    arc_r = min(585, lim - 10)
     for start in (rng.randint(0, 359), rng.randint(0, 359)):
-        rd.arc((cx - 585, cy - 585, cx + 585, cy + 585), start, start + 70, fill=neon + (255,), width=14)
+        rd.arc((cx - arc_r, cy - arc_r, cx + arc_r, cy + arc_r), start, start + 70, fill=neon + (255,), width=14)
     canvas.alpha_composite(ring)
 
-    # garis stiker putih + bayangan
+    # garis tepi sesuai gaya + bayangan
+    try:
+        styled = _style_body(body, style, neon)
+    except Exception as exc:
+        print(f"[POSTER HITECH] gaya '{style}' gagal: {type(exc).__name__}: {exc}")
+        styled, style = body, "stiker"
     alpha = body.split()[3]
-    grown = alpha.filter(ImageFilter.GaussianBlur(15)).point(lambda v: 255 if v > 6 else 0).filter(ImageFilter.GaussianBlur(2))
-    shadow = Image.new("RGBA", body.size, (0, 0, 0, 255))
-    shadow.putalpha(grown.point(lambda v: int(v * 0.45)))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
-    canvas.paste(shadow, (pad + 14, pad + 22), shadow)
-    sticker = Image.new("RGBA", body.size, (255, 255, 255, 255))
-    sticker.putalpha(grown)
-    canvas.paste(sticker, (pad, pad), sticker)
-    canvas.paste(body, (pad, pad), body)
+    layers = _outline_layers(style, neon)
+    grown = None
+    for blur, color in layers:
+        g = alpha.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: 255 if v > 6 else 0).filter(ImageFilter.GaussianBlur(2))
+        if grown is None:
+            grown = g
+            shadow = Image.new("RGBA", body.size, (0, 0, 0, 255))
+            shadow.putalpha(g.point(lambda v: int(v * 0.45)))
+            shadow = shadow.filter(ImageFilter.GaussianBlur(14))
+            canvas.paste(shadow, (pad + 14, pad + 22), shadow)
+            if style in ("neon", "hologram"):
+                halo = Image.new("RGBA", body.size, color + (255,))
+                halo.putalpha(g.filter(ImageFilter.GaussianBlur(18)).point(lambda v: int(v * 0.7)))
+                canvas.paste(halo, (pad, pad), halo)
+        ring = Image.new("RGBA", body.size, color + (255,))
+        ring.putalpha(g)
+        canvas.paste(ring, (pad, pad), ring)
+    if style in ("neon", "hologram"):
+        # bagian dalam diberi dasar gelap agar warna gambar terbaca di atas aura
+        base_fill = Image.new("RGBA", body.size, (8, 16, 38, 255))
+        base_fill.putalpha(alpha.point(lambda v: int(v * (0.55 if style == "hologram" else 0.0))))
+        canvas.paste(base_fill, (pad, pad), base_fill)
+    canvas.paste(styled, (pad, pad), styled)
 
     # hiasan: tidak menutupi Ferizy (dicek lewat mask)
     occupied = Image.new("L", (cw, ch), 0)
@@ -371,7 +461,7 @@ def make_ferizy(asset_path, rng, target_h=1350):
     for _ in range(11):
         kind = rng.choice(kinds)
         for _try in range(40):
-            px, py = rng.randint(60, cw - 60), rng.randint(60, ch - 60)
+            px, py = rng.randint(max(60, int(left_limit - sx_poster)), cw - 60), rng.randint(60, ch - 60)
             if occ.getpixel((min(occ.width - 1, px // 8), min(occ.height - 1, py // 8))) < 20:
                 _draw_prop(pd, kind, px, py, rng.randint(26, 52), rng.choice(palette), rng)
                 placed += 1
@@ -380,11 +470,14 @@ def make_ferizy(asset_path, rng, target_h=1350):
     canvas.alpha_composite(glow)
     canvas.alpha_composite(props)
 
+    bbox = alpha.getbbox() or (0, 0, body.width, body.height)
+    head_frac = 0.41 if is_default else 0.5
     info = {
         "costume": costume_name, "neon": neon, "angle": angle, "pad": pad, "props": placed,
-        # perkiraan titik tengah kepala di dalam sprite (pecahan dari gambar asli 904x1114)
-        "head": (pad + body.width * 0.41, pad + body.height * 0.30),
-        "hat_top": pad + body.height * 0.02,
+        "style": style, "source": os.path.basename(asset_path),
+        # perkiraan titik tengah kepala dan puncak topi di dalam sprite
+        "head": (pad + bbox[0] + (bbox[2] - bbox[0]) * head_frac, pad + bbox[1] + (bbox[3] - bbox[1]) * 0.30),
+        "hat_top": pad + bbox[1],
         "phrase": rng.choice(PHRASES),
     }
     return canvas, info
@@ -469,14 +562,16 @@ def build_poster(data, assets_dir, rng=None):
     d = ImageDraw.Draw(base, "RGBA")
     d.text((W / 2, 310), title, font=f_title, fill=TEXT, anchor="mt")
 
-    period = data.get("period_text") or "-"
-    f_per = _font("bold", 46, assets_dir)
-    pw = int(d.textlength(period, font=f_per)) + 190
+    period = str(data.get("period_text") or "-").strip()
+    period = re.sub(r"(?i)^periode\s*(dari)?\s*:?\s*", "", period)
+    period = re.sub(r"(?i)\s+(sampai|s\.d\.|sd)\s+", " \u2013 ", period).upper() or "-"
+    f_per = _fit(d, period, "bold", 46, W - 2 * MARGIN - 330, assets_dir, min_size=28)
+    pw = int(d.textlength(period, font=f_per)) + 280
     pw = min(pw, W - 2 * MARGIN)
     px0 = (W - pw) // 2
     d.rounded_rectangle((px0, 545, px0 + pw, 625), radius=40, outline=CYAN + (170,), width=3, fill=(11, 23, 48, 160))
     d.text((px0 + 36, 585), "PERIODE", font=_font("mono", 28, assets_dir), fill=CYAN, anchor="lm")
-    d.text((px0 + 190, 585), _ellipsize(d, period, f_per, pw - 220), font=f_per, fill=TEXT, anchor="lm")
+    d.text((px0 + 200, 585), period, font=f_per, fill=TEXT, anchor="lm")
 
     # ---- kartu KPI
     avg, kpi = data.get("avg_keu_days"), data.get("kpi_days")
@@ -530,14 +625,14 @@ def build_poster(data, assets_dir, rng=None):
         d = ImageDraw.Draw(base, "RGBA")
 
     # ---- kartu jumlah transaksi (kolom kiri; kolom kanan untuk Ferizy)
-    tr_box = (MARGIN, 1710, 1390, 2950)
+    tr_box = (MARGIN, 1710, 1390, 2800)
     d = _panel(base, tr_box, border=TEAL)
     d.text((MARGIN + 44, 1740), "// JUMLAH TRANSAKSI PER PERIODE", font=_font("mono", 32, assets_dir), fill=TEAL, anchor="lt")
     d.text((1390 - 44, 1736), f"TOTAL {_int(data.get('total_trx'))}", font=_font("title", 52, assets_dir), fill=TEXT, anchor="rt")
     periods, counts = data["trx"]["periods"], data["trx"]["counts"]
-    chart = _chart_image(hi.chart_bars(periods, counts, size=(4.8, 2.1)), 1200, 480)
+    chart = _chart_image(hi.chart_bars(periods, counts, size=(4.8, 2.3)), 1200, 560)
     if chart:
-        base.paste(chart, (MARGIN + 55, 1810), chart)
+        base.paste(chart, (MARGIN + 55, 1800), chart)
     d = ImageDraw.Draw(base, "RGBA")
     rows = [(hi._short_period(p_), _int(c_)) for p_, c_ in zip(periods, counts)][-24:]
     half = math.ceil(len(rows) / 2) if rows else 0
@@ -549,21 +644,21 @@ def build_poster(data, assets_dir, rng=None):
         c_ = counts_tail[i_global] if 0 <= i_global < len(counts_tail) else None
         return AMBER if (peak is not None and c_ == peak) else TEXT
 
-    row_h2 = min(54, 600 // max(1, half)) if half else 54
-    _list_rows(base, MARGIN + 44, 2330, 590, left_rows, row_h2, lambda i: _col(i), assets_dir)
-    _list_rows(base, MARGIN + 44 + 620, 2330, 590, right_rows, row_h2, lambda i: _col(i + half), assets_dir)
+    row_h2 = min(54, 380 // max(1, half)) if half else 54
+    _list_rows(base, MARGIN + 44, 2390, 590, left_rows, row_h2, lambda i: _col(i), assets_dir)
+    _list_rows(base, MARGIN + 44 + 620, 2390, 590, right_rows, row_h2, lambda i: _col(i + half), assets_dir)
 
     # ---- panel status + Kemudi
-    st_box = (MARGIN, 3000, 1390, 3290)
+    st_box = (MARGIN, 2860, 1390, 3160)
     d = _panel(base, st_box, border=st_col if status else CYAN)
-    _paste_fit(base, p("Kemudi.png"), (MARGIN + 36, 3030, MARGIN + 290, 3260))
+    _paste_fit(base, p("Kemudi.png"), (MARGIN + 36, 2895, MARGIN + 290, 3125))
     d = ImageDraw.Draw(base, "RGBA")
-    d.text((MARGIN + 330, 3050), "STATUS KPI KEUANGAN", font=_font("mono", 30, assets_dir), fill=MUTED, anchor="lt")
+    d.text((MARGIN + 330, 2915), "STATUS KPI KEUANGAN", font=_font("mono", 30, assets_dir), fill=MUTED, anchor="lt")
     label = status or "TARGET BELUM DIATUR"
     f_st = _fit(d, label, "title", 120, 1390 - (MARGIN + 330) - 50, assets_dir)
-    d.text((MARGIN + 330, 3100), label, font=f_st, fill=st_col if status else AMBER, anchor="lt")
+    d.text((MARGIN + 330, 2965), label, font=f_st, fill=st_col if status else AMBER, anchor="lt")
     if _ok(avg) and _ok(kpi):
-        d.text((MARGIN + 330, 3225), f"Rata-rata {_num(avg)} hari dari target {_num(kpi)} hari",
+        d.text((MARGIN + 330, 3090), f"Rata-rata {_num(avg)} hari dari target {_num(kpi)} hari",
                font=_font("reg", 34, assets_dir), fill=TEXT, anchor="lt")
 
     # ---- logo Transformation + keterangan
@@ -575,7 +670,7 @@ def build_poster(data, assets_dir, rng=None):
     # ---- Captain Ferizy (berubah setiap poster)
     fer_info = None
     try:
-        sprite, fer_info = make_ferizy(p("Captain Ferizy.png"), rng)
+        sprite, fer_info = make_ferizy(assets_dir, rng, left_limit=1430)
         sx = W - sprite.width + fer_info["pad"] - 10
         sy = H - sprite.height + fer_info["pad"]
         base.paste(sprite, (sx, sy), sprite)

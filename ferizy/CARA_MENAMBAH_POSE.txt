@@ -1,0 +1,17 @@
+CARA MENAMBAH POSE CAPTAIN FERIZY UNTUK POSTER
+==============================================
+
+Taruh gambar Captain Ferizy tambahan (format PNG) di folder ini, lalu upload ke GitHub bersama file lainnya.
+Setiap kali poster dibuat, aplikasi memilih satu gambar secara acak dari:
+  1. "Captain Ferizy.png" (gambar asli di folder utama), dan
+  2. semua file .png di folder ini.
+
+Syarat gambar:
+- Format PNG dengan LATAR TRANSPARAN (tanpa kotak putih atau hitam di belakangnya).
+- Karakter menghadap depan atau agak miring, badan dipotong sebatas pinggang atau lutut juga boleh.
+- Tinggi sebaiknya 1000 piksel atau lebih agar tidak pecah. Ukuran file di bawah 3 MB.
+- Jangan ada tulisan atau logo lain di gambar (selain tulisan "ferizy" pada bajunya).
+- Pastikan Anda berhak memakai gambar tersebut (dibuat oleh tim desain ASDP, atau gambar milik sendiri).
+
+Gaya tampilan (stiker, neon, hologram, komik), warna aura, hiasan, dan kalimat semangat
+akan ditambahkan otomatis oleh aplikasi pada setiap gambar.
