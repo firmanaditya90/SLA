@@ -317,7 +317,7 @@ def _draw_prop(d, kind, cx, cy, size, color, rng):
         d.ellipse((cx - size * 0.45, cy - size * 0.55, cx - size * 0.1, cy - size * 0.2), fill=(255, 255, 255, 200))
 
 
-STYLES = ["stiker", "neon", "hologram", "komik"]
+STYLES = ["stiker", "neon", "komik"]   # 'hologram' sengaja tidak dipakai: wajah sulit dikenali
 
 
 def ferizy_pool(assets_dir):
