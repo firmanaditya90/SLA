@@ -55,6 +55,61 @@ PHRASES = [
     "Bersama kita lebih cepat!",
 ]
 
+# Kalimat tambahan, dikelompokkan supaya tiap poster terasa berbeda.
+PHRASES += [
+    # semangat kerja
+    "Satu dokumen beres, satu senyum bertambah!",
+    "Tim hebat, kapal melaju kencang!",
+    "Jangan tunda, tuntaskan sekarang!",
+    "Setiap berkas yang rapi adalah kemenangan kecil.",
+    "Ayo, tinggal sedikit lagi sampai pelabuhan!",
+    "Fokus dulu, kopi menyusul ya!",
+    "Kerja tim bikin SLA makin mantap!",
+    "Hari ini kita buat target tersenyum!",
+    "Teliti hari ini, tenang besok pagi!",
+    "Tidak ada ombak yang terlalu besar buat kita!",
+    "Mulai dari yang kecil, selesai dengan rapi!",
+    "Kita pasti bisa, ayo tancap layar!",
+    # syukur dan apresiasi
+    "Terima kasih sudah menjaga SLA tetap sehat!",
+    "Kerja kalian bikin Ferizy bangga!",
+    "Salut buat tim yang selalu tepat waktu!",
+    "Apresiasi buat semua yang bekerja di balik layar!",
+    "Hebat! Pelan-pelan semua jadi rapi.",
+    "Kalian bintang di pelabuhan data ini!",
+    # humor ringan
+    "Data aman, Ferizy pun senang!",
+    "Awas, jangan sampai dokumen nyasar ke laut!",
+    "Ferizy siaga, dokumen jangan ditunda!",
+    "Kalau SLA hijau, Ferizy ikut joget!",
+    "Yuk, cek lagi sebelum kapal berangkat!",
+    "Ada yang belum diverifikasi? Ferizy intip dulu!",
+    "Jangan lupa minum air putih ya!",
+    "Es krim habis, kerjaan juga harus habis!",
+    "Ferizy jaga, Anda tenang!",
+    "Lapor! Hari ini semuanya terkendali!",
+    # ajakan dan pengingat
+    "Cek tagihan yang belum selesai hari ini ya!",
+    "Dokumen lengkap, pembayaran lancar!",
+    "Verifikasi cepat, vendor pun senang!",
+    "Kirim tepat waktu, SLA tetap terjaga!",
+    "Ayo kawal tagihan sampai tuntas!",
+    "Pantau terus tren SLA kita ya!",
+    "Yang lambat kita bantu, yang cepat kita contoh!",
+    "Satu tahap lebih cepat, satu hari lebih hemat!",
+    "Rapikan arsip, tenangkan pikiran!",
+    "Jangan biarkan berkas menunggu terlalu lama!",
+    # penutup hangat
+    "Sampai jumpa di laporan berikutnya!",
+    "Tetap semangat dan jaga kesehatan!",
+    "Selamat bekerja, Kapten-Kapten hebat!",
+    "Tarik napas, lanjutkan dengan senyum!",
+    "Pelabuhan sudah dekat, jangan menyerah!",
+    "Hari ini lebih baik dari kemarin!",
+    "Ferizy selalu di sisi tim keuangan!",
+    "Berlayar bersama, tiba bersama!",
+]
+
 
 # ----------------------------------------------------------------------------------------------
 # Font dan format angka
