@@ -6375,6 +6375,47 @@ def generate_poster_A4(
     return out
 
 
+# ---------- Poster Hi-Tech (tambahan; generate_poster_A4 di atas tetap ada) ----------
+def generate_poster_hitech(rata_proses_seconds, periode_range_text, df_filtered, periode_col, selected_periode,
+                           rng=None):
+    """Poster bergaya Hi-Tech. Captain Ferizy berbeda setiap kali dibuat. Mengembalikan (bytes_png, info)."""
+    import sla_poster_hitech as _ph
+
+    assets_dir = os.path.dirname(os.path.abspath(__file__))
+    cats = [str(p) for p in selected_periode]
+    per = df_filtered[periode_col].astype(str)
+    counts = per.value_counts().reindex(cats).fillna(0)
+
+    def _f(v):
+        try:
+            v = float(v)
+            return None if v != v else v
+        except Exception:
+            return None
+
+    avg_keu = None
+    if "KEUANGAN" in df_filtered.columns:
+        avg_keu = _f(df_filtered["KEUANGAN"].mean() / 86400.0)
+    try:
+        kpi = load_kpi()
+        kpi = float(kpi) if kpi not in (None, "") else None
+    except Exception:
+        kpi = None
+
+    data = {
+        "period_text": str(periode_range_text or "-"),
+        "total_trx": int(len(df_filtered)),
+        "avg_keu_days": avg_keu,
+        "kpi_days": kpi,
+        "proc": {
+            "names": [str(i) for i in rata_proses_seconds.index],
+            "days": [_f(v / 86400.0) for v in rata_proses_seconds.values],
+        },
+        "trx": {"periods": cats, "counts": [int(v) for v in counts.values]},
+    }
+    return _ph.build_poster(data, assets_dir, rng)
+
+
 # =========================================
 # [ADD] Konfigurasi file khusus Nilai Transaksi
 # =========================================
@@ -7346,25 +7387,47 @@ if (not _SLA_LAZY_TABS) or (bool(getattr(tab_report, "open", False)) and bool(ge
     with tab_poster:
         st.subheader("\U0001f4e5 Download Poster")
 
+        _poster_hitech_on = st.checkbox(
+            "Tampilan Hi-Tech (Captain Ferizy berganti gaya setiap poster)",
+            value=True,
+            key="poster_hitech_on",
+        )
+
         if st.button("\U0001f3a8 Generate Poster A4"):
             rata_proses_seconds = df_filtered[proses_grafik_cols].mean()
-        
+
             df_proses = pd.DataFrame({
                 "Rata-rata SLA": [
                     format_duration(rata_proses_seconds[col]) for col in rata_proses_seconds.index
                 ]
             }, index=rata_proses_seconds.index)
-        
-            poster_buf = generate_poster_A4(
-            {},
-            rata_proses_seconds,
-            df_proses,
-            "Captain Ferizy.png",
-            periode_info_text,
-            df_filtered,
-            periode_col,
-            selected_periode
-            )
+
+            poster_buf = None
+            if _poster_hitech_on:
+                try:
+                    poster_buf, _fer_info = generate_poster_hitech(
+                        rata_proses_seconds, periode_info_text, df_filtered, periode_col, selected_periode
+                    )
+                    if _fer_info:
+                        st.caption(f"Captain Ferizy hari ini: jubah {_fer_info['costume']}.")
+                except Exception as _ph_err:
+                    import traceback
+                    traceback.print_exc()
+                    st.warning(f"Tampilan Hi-Tech belum bisa dibuat ({type(_ph_err).__name__}: {_ph_err}). "
+                               "Memakai poster klasik.")
+                    poster_buf = None
+
+            if poster_buf is None:
+                poster_buf = generate_poster_A4(
+                {},
+                rata_proses_seconds,
+                df_proses,
+                "Captain Ferizy.png",
+                periode_info_text,
+                df_filtered,
+                periode_col,
+                selected_periode
+                )
 
             # Simpan sebagai bytes agar stabil di session_state pada rerun Streamlit.
             # Bytes dapat dipakai langsung baik oleh st.image maupun st.download_button.
@@ -9006,7 +9069,11 @@ if (not _SLA_LAZY_TABS) or (bool(getattr(tab_report, "open", False)) and bool(ge
 
         try:
             import random as _pdf_rnd
-            _kpi_for_pdf = target_kpi_hari if 'target_kpi_hari' in globals() else None
+            try:
+                _kpi_for_pdf = load_kpi()
+                _kpi_for_pdf = float(_kpi_for_pdf) if _kpi_for_pdf not in (None, "") else None
+            except Exception:
+                _kpi_for_pdf = None
             if "pdf_quote_nonce" not in st.session_state:
                 st.session_state["pdf_quote_nonce"] = _pdf_rnd.SystemRandom().randrange(1, 10**9)
 
