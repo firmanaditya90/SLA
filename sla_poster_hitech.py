@@ -327,7 +327,7 @@ def ferizy_pool(assets_dir):
     extra_dir = os.path.join(assets_dir, "ferizy")
     try:
         for name in sorted(os.listdir(extra_dir)):
-            if name.lower().endswith(".png"):
+            if name.lower().endswith((".png", ".webp")):
                 pool.append(os.path.join(extra_dir, name))
     except OSError:
         pass
@@ -375,10 +375,25 @@ def make_ferizy(assets_dir, rng, target_h=1200, left_limit=1430):
     pool = ferizy_pool(assets_dir)
     if not pool:
         raise FileNotFoundError("Captain Ferizy.png tidak ditemukan")
-    asset_path = rng.choice(pool)
+    # pilih acak; bila sebuah gambar gagal dibaca (mis. format tidak didukung), coba yang lain,
+    # dan gambar asli selalu jadi cadangan terakhir
+    order = list(pool)
+    rng.shuffle(order)
+    default_path = os.path.join(assets_dir, "Captain Ferizy.png")
+    if os.path.isfile(default_path) and default_path not in order[:1]:
+        order = [p_ for p_ in order if p_ != default_path] + [default_path]
+    src, asset_path = None, None
+    for cand in order:
+        try:
+            src = Image.open(cand).convert("RGBA")
+            asset_path = cand
+            break
+        except Exception as exc:
+            print(f"[POSTER HITECH] gambar '{os.path.basename(cand)}' gagal dibuka: {type(exc).__name__}: {exc}")
+    if src is None:
+        raise FileNotFoundError("Tidak ada gambar Captain Ferizy yang bisa dibuka")
     is_default = os.path.basename(asset_path).lower() == "captain ferizy.png"
     style = rng.choice(STYLES)
-    src = Image.open(asset_path).convert("RGBA")
     costume_name, deg = "bawaan", 0
     if is_default:
         costume_name, deg = rng.choice(COSTUMES)
